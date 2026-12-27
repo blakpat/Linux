@@ -1,0 +1,87 @@
+name: Release SnapText
+
+on:
+  push:
+    tags:
+      - "snaptext-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build/publish (e.g. snaptext-v1.0.0)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version and tag
+        id: meta
+        run: |
+          if [[ -n "${{ github.event.inputs.tag }}" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/snaptext-v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            VER="$(python3 -c "import pathlib, tomllib; print(tomllib.loads(pathlib.Path('snaptext/pyproject.toml').read_text())['project']['version'])")"
+            TAG="snaptext-v${VER}"
+          fi
+          VERSION="${TAG#snaptext-v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Install validation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            dpkg desktop-file-utils python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-notify-0.7
+
+      - name: Run syntax and desktop entry checks
+        run: |
+          python3 -m py_compile $(find snaptext/src -name '*.py')
+          desktop-file-validate snaptext/desktop/io.github.snaptext.App.desktop
+
+      - name: Build .deb, .tar.gz, and SHA256SUMS.txt
+        run: |
+          chmod +x snaptext/packaging/build-release.sh
+          ./snaptext/packaging/build-release.sh "${{ steps.meta.outputs.version }}"
+          dpkg-deb --info "snaptext/dist/snaptext_${{ steps.meta.outputs.version }}_all.deb"
+          dpkg-deb --contents "snaptext/dist/snaptext_${{ steps.meta.outputs.version }}_all.deb"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "SnapText v${{ steps.meta.outputs.version }}"
+          generate_release_notes: true
+          body: |
+            ## SnapText v${{ steps.meta.outputs.version }}
+
+            Native GTK4 + Libadwaita screen-capture OCR app for Ubuntu / GNOME Wayland (powered by offline **RapidOCR**).
+
+            ### Downloads
+
+            - **Debian / Ubuntu (`.deb`)**:
+              ```bash
+              sudo apt install ./snaptext_${{ steps.meta.outputs.version }}_all.deb
+              ```
+              *(On first launch, SnapText sets up its lightweight user-space OCR venv in `~/.local/share/snaptext/venv`.)*
+
+            - **Portable installer (`.tar.gz`, no `sudo`)**:
+              ```bash
+              tar -xzf snaptext-${{ steps.meta.outputs.version }}-linux.tar.gz
+              cd snaptext-${{ steps.meta.outputs.version }}
+              ./install.sh
+              ```
+
+            - **Verify checksums**: `sha256sum -c SHA256SUMS.txt`
+          files: |
+            snaptext/dist/snaptext_${{ steps.meta.outputs.version }}_all.deb
+            snaptext/dist/snaptext-${{ steps.meta.outputs.version }}-linux.tar.gz
+            snaptext/dist/SHA256SUMS.txt

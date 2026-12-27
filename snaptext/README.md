@@ -49,7 +49,19 @@
 
 ## 🚀 Quick Installation
 
-Clone the repository and run the user-space installer (**no `sudo` required** on standard Ubuntu 24.04 GNOME):
+### Option 1: Install from GitHub Releases (`.deb`, Ubuntu / Debian)
+
+Download `snaptext_<version>_all.deb` from [Releases](https://github.com/blakpat/Linux/releases) and install with `apt`:
+
+```bash
+sudo apt install ./snaptext_1.0.0_all.deb
+```
+
+*(On first launch, SnapText creates a user-space OCR virtualenv in `~/.local/share/snaptext/venv` with RapidOCR, ONNX Runtime, and Pillow. Installing `wl-clipboard` is recommended and pulled automatically by `apt`.)*
+
+### Option 2: User-space Installer (No `sudo` required)
+
+Clone the repository (or extract `snaptext-1.0.0-linux.tar.gz`) and run:
 
 ```bash
 git clone https://github.com/blakpat/Linux.git

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 
 from gi.repository import Gdk, Gio
 
@@ -81,7 +82,10 @@ def is_gnome_shortcut_supported() -> bool:
 
 
 def default_capture_command() -> str:
-    return f"{LAUNCHER_PATH} --capture"
+    if LAUNCHER_PATH.exists():
+        return f"{LAUNCHER_PATH} --capture"
+    found = shutil.which("snaptext")
+    return f"{found or '/usr/bin/snaptext'} --capture"
 
 
 def get_shortcut() -> str:
