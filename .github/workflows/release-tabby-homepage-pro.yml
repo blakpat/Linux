@@ -1,0 +1,78 @@
+name: Release Tabby Connection Homepage Pro
+
+on:
+  push:
+    tags:
+      - "tabby-homepage-pro-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build/publish (e.g. tabby-homepage-pro-v1.3.0)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version and tag
+        id: meta
+        run: |
+          if [[ -n "${{ github.event.inputs.tag }}" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/tabby-homepage-pro-v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            VER="$(python3 -c "import json, pathlib; print(json.loads(pathlib.Path('tabby-connection-homepage-pro/package.json').read_text())['version'])")"
+            TAG="tabby-homepage-pro-v${VER}"
+          fi
+          VERSION="${TAG#tabby-homepage-pro-v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate package.json and scripts
+        run: |
+          python3 -c "import json, pathlib; d = json.loads(pathlib.Path('tabby-connection-homepage-pro/package.json').read_text()); assert d['main'] == 'dist/index.js'; print('package.json OK')"
+          test -f tabby-connection-homepage-pro/dist/index.js
+          bash -n tabby-connection-homepage-pro/install.sh
+          bash -n tabby-connection-homepage-pro/uninstall.sh
+
+      - name: Build .tgz, installer .tar.gz, and SHA256SUMS.txt
+        run: |
+          chmod +x tabby-connection-homepage-pro/packaging/build-release.sh
+          ./tabby-connection-homepage-pro/packaging/build-release.sh "${{ steps.meta.outputs.version }}"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "Tabby Connection Homepage Pro v${{ steps.meta.outputs.version }}"
+          generate_release_notes: true
+          body: |
+            ## Tabby Connection Homepage Pro v${{ steps.meta.outputs.version }}
+
+            Enhanced connection homepage plugin for **Tabby Terminal** with collapsible categories, custom category colors, category visibility toggles, 1-click privacy blur mode, and multi-language (i18n) support.
+
+            ### Downloads
+
+            - **1-Click Installer Archive (`.tar.gz`)**:
+              ```bash
+              tar -xzf tabby-connection-homepage-pro-${{ steps.meta.outputs.version }}-installer.tar.gz
+              cd tabby-connection-homepage-pro-${{ steps.meta.outputs.version }}
+              ./install.sh
+              ```
+
+            - **Tabby / npm Plugin Tarball (`.tgz`)**:
+              Install directly into Tabby's plugins directory with `npm` or extract `package/` into `~/.config/tabby/plugins/node_modules/tabby-connection-homepage`.
+
+            - **Verify checksums**: `sha256sum -c SHA256SUMS.txt`
+          files: |
+            tabby-connection-homepage-pro/release-dist/tabby-connection-homepage-pro-${{ steps.meta.outputs.version }}.tgz
+            tabby-connection-homepage-pro/release-dist/tabby-connection-homepage-pro-${{ steps.meta.outputs.version }}-installer.tar.gz
+            tabby-connection-homepage-pro/release-dist/SHA256SUMS.txt

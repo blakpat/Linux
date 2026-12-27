@@ -1,0 +1,83 @@
+name: Release Mouse Jiggler
+
+on:
+  push:
+    tags:
+      - "mouse-jiggler-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build/publish (e.g. mouse-jiggler-v1.0.0)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version and tag
+        id: meta
+        run: |
+          if [[ -n "${{ github.event.inputs.tag }}" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/mouse-jiggler-v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG="mouse-jiggler-v1.0.0"
+          fi
+          VERSION="${TAG#mouse-jiggler-v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Install validation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dpkg desktop-file-utils
+
+      - name: Run syntax and desktop entry checks
+        run: |
+          python3 -m py_compile mouse-jiggler/bin/mouse-jiggler
+          desktop-file-validate mouse-jiggler/desktop/mouse-jiggler.desktop
+
+      - name: Build .deb, .tar.gz, and SHA256SUMS.txt
+        run: |
+          chmod +x mouse-jiggler/packaging/build-release.sh
+          ./mouse-jiggler/packaging/build-release.sh "${{ steps.meta.outputs.version }}"
+          dpkg-deb --info "mouse-jiggler/dist/mouse-jiggler_${{ steps.meta.outputs.version }}_all.deb"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "Mouse Jiggler v${{ steps.meta.outputs.version }}"
+          generate_release_notes: true
+          body: |
+            ## Mouse Jiggler v${{ steps.meta.outputs.version }}
+
+            Lightweight native GNOME / AppIndicator tray utility and floating widget that moves the cursor imperceptibly to prevent screen lock and keep Teams/Slack/Discord active.
+
+            ### Downloads
+
+            - **Debian / Ubuntu / Pop!_OS (`.deb`)**:
+              ```bash
+              sudo apt install ./mouse-jiggler_${{ steps.meta.outputs.version }}_all.deb
+              ```
+
+            - **Portable installer (`.tar.gz`)**:
+              ```bash
+              tar -xzf mouse-jiggler-${{ steps.meta.outputs.version }}-linux.tar.gz
+              cd mouse-jiggler-${{ steps.meta.outputs.version }}
+              ./install.sh
+              ```
+
+            - **Verify checksums**: `sha256sum -c SHA256SUMS.txt`
+          files: |
+            mouse-jiggler/dist/mouse-jiggler_${{ steps.meta.outputs.version }}_all.deb
+            mouse-jiggler/dist/mouse-jiggler-${{ steps.meta.outputs.version }}-linux.tar.gz
+            mouse-jiggler/dist/SHA256SUMS.txt

@@ -1,0 +1,78 @@
+name: Release Entra ID Himmelblau
+
+on:
+  push:
+    tags:
+      - "himmelblau-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build/publish (e.g. himmelblau-v4.0.2)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version and tag
+        id: meta
+        run: |
+          if [[ -n "${{ github.event.inputs.tag }}" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/himmelblau-v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            VER="$(grep -m1 '^HIMMELBLAU_VERSION=' entra-id-himmelblau/setup_himmelblau.sh | sed -E 's/.*:-([^}]+).*/\1/' | tr -d '"')"
+            TAG="himmelblau-v${VER}"
+          fi
+          VERSION="${TAG#himmelblau-v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate shell scripts
+        run: |
+          bash -n entra-id-himmelblau/setup_himmelblau.sh
+          bash -n entra-id-himmelblau/verify_installation.sh
+
+      - name: Build release archive and checksums
+        run: |
+          chmod +x entra-id-himmelblau/packaging/build-release.sh
+          ./entra-id-himmelblau/packaging/build-release.sh "${{ steps.meta.outputs.version }}"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "Entra ID (Himmelblau) Suite v${{ steps.meta.outputs.version }}"
+          generate_release_notes: true
+          body: |
+            ## Entra ID (Azure AD) Integration via Himmelblau v${{ steps.meta.outputs.version }}
+
+            Automated installation, PAM/NSS configuration, Windows Hello (TPM + PIN), diagnostics, and safe uninstaller for Ubuntu 22.04, 24.04 & 25.10.
+
+            ### Downloads
+
+            - **Full Suite Archive (`.tar.gz`)**:
+              ```bash
+              tar -xzf entra-id-himmelblau-${{ steps.meta.outputs.version }}.tar.gz
+              cd entra-id-himmelblau-${{ steps.meta.outputs.version }}
+              sudo ./setup_himmelblau.sh
+              ```
+
+            - **Standalone Scripts (ideal for Intune / MDM / Ansible)**:
+              - `setup_himmelblau.sh` (Interactive TUI or `--auto`)
+              - `verify_installation.sh` (Health-check & diagnostics)
+
+            - **Verify checksums**: `sha256sum -c SHA256SUMS.txt`
+          files: |
+            entra-id-himmelblau/dist/entra-id-himmelblau-${{ steps.meta.outputs.version }}.tar.gz
+            entra-id-himmelblau/dist/setup_himmelblau.sh
+            entra-id-himmelblau/dist/verify_installation.sh
+            entra-id-himmelblau/dist/SHA256SUMS.txt

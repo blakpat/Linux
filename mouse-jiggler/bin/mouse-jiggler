@@ -43,11 +43,15 @@ AUTOSTART_FILE = Path.home() / ".config" / "autostart" / "mouse-jiggler.desktop"
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ASSETS_DIR = SCRIPT_DIR.parent / "assets"
 USER_ICONS_DIR = Path.home() / ".local" / "share" / "icons" / "hicolor" / "scalable" / "apps"
+SYSTEM_ICONS_DIR = Path("/usr/share/icons/hicolor/scalable/apps")
 
 def get_icon_path(name):
     user_path = USER_ICONS_DIR / f"{name}.svg"
     if user_path.exists():
         return str(user_path)
+    system_path = SYSTEM_ICONS_DIR / f"{name}.svg"
+    if system_path.exists():
+        return str(system_path)
     repo_path = REPO_ASSETS_DIR / f"{name}.svg"
     if repo_path.exists():
         return str(repo_path)
