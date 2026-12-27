@@ -1,0 +1,17 @@
+[Desktop Entry]
+Name=SnapText
+GenericName=Captura de texto OCR
+Comment=Captura áreas de la pantalla y extrae texto automáticamente al portapapeles
+Exec=snaptext
+Icon=io.github.snaptext.App
+Terminal=false
+Type=Application
+Categories=Utility;Graphics;
+Keywords=ocr;captura;screenshot;texto;copiar;escanear;
+StartupNotify=true
+StartupWMClass=io.github.snaptext.App
+Actions=capture;
+
+[Desktop Action capture]
+Name=Capturar texto ahora
+Exec=snaptext --capture

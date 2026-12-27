@@ -1,0 +1,149 @@
+/* SnapText — native Libadwaita styling (Light & Dark compatible) */
+
+.shortcut-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background-color: alpha(@accent_bg_color, 0.14);
+  color: @accent_color;
+  border: 1px solid alpha(@accent_bg_color, 0.28);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.shortcut-pill:hover {
+  background-color: alpha(@accent_bg_color, 0.22);
+  border-color: alpha(@accent_bg_color, 0.45);
+}
+
+.shortcut-pill-unset {
+  background-color: alpha(@window_fg_color, 0.06);
+  color: alpha(@window_fg_color, 0.72);
+  border-color: @borders;
+}
+
+.shortcut-keycap-box {
+  padding: 18px 20px;
+  border-radius: 14px;
+  background-color: @card_bg_color;
+  border: 1px solid @borders;
+}
+
+.shortcut-recording {
+  border: 2px solid @accent_bg_color;
+  background-color: alpha(@accent_bg_color, 0.10);
+}
+
+.shortcut-keycap-label {
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.preset-chip {
+  border-radius: 10px;
+  padding: 6px 12px;
+}
+
+.sidebar-pane {
+  background-color: @sidebar_bg_color;
+  border-right: 1px solid @borders;
+}
+
+.history-list {
+  background-color: transparent;
+}
+
+.history-row {
+  border-radius: 10px;
+  margin: 2px 6px;
+  padding: 6px 8px;
+}
+
+.history-row-selected,
+.history-list row:selected {
+  background-color: alpha(@accent_bg_color, 0.16);
+}
+
+.history-thumb {
+  border-radius: 6px;
+  background-color: alpha(@window_fg_color, 0.08);
+  border: 1px solid @borders;
+}
+
+.history-snippet {
+  font-weight: 500;
+  font-size: 0.92rem;
+}
+
+.history-meta {
+  font-size: 0.78rem;
+  color: alpha(@window_fg_color, 0.58);
+}
+
+.preview-card {
+  background-color: @card_bg_color;
+  border: 1px solid @borders;
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.preview-image-frame {
+  border-radius: 8px;
+  background-color: alpha(@window_fg_color, 0.05);
+  border: 1px solid @borders;
+}
+
+.meta-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  background-color: alpha(@window_fg_color, 0.07);
+  color: alpha(@window_fg_color, 0.78);
+}
+
+.meta-badge-accent {
+  background-color: alpha(@accent_bg_color, 0.15);
+  color: @accent_color;
+}
+
+.quick-toolbar {
+  padding: 6px 0 2px 0;
+}
+
+.ocr-editor-card {
+  background-color: @view_bg_color;
+  border: 1px solid @borders;
+  border-radius: 12px;
+}
+
+.ocr-editor text {
+  background-color: transparent;
+  color: @view_fg_color;
+  caret-color: @accent_color;
+}
+
+.ocr-editor {
+  font-size: 0.98rem;
+  line-height: 1.48;
+  padding: 14px 16px;
+}
+
+.processing-banner {
+  background-color: alpha(@accent_bg_color, 0.14);
+  border-bottom: 1px solid alpha(@accent_bg_color, 0.25);
+  padding: 8px 16px;
+}
+
+.drop-highlight {
+  outline: 2px dashed @accent_bg_color;
+  outline-offset: -8px;
+  background-color: alpha(@accent_bg_color, 0.06);
+}
+
+.welcome-hint {
+  font-size: 0.85rem;
+  color: alpha(@window_fg_color, 0.58);
+}

@@ -21,6 +21,11 @@ A curated collection of production-ready automation scripts, endpoint integratio
 - **Description**: Enhanced connection homepage plugin for Tabby Terminal with modern UI, collapsible categories, custom category color pickers, category visibility toggles, multi-language support (i18n), and click-outside dismissal.
 - **Installation**: 1-click automated installer (`./install.sh`) or symlink development mode (`./install.sh --link`).
 
+### 📷 [SnapText — Screen Capture OCR](snaptext/)
+- **Path**: `snaptext/install.sh`
+- **Description**: Native GTK4 + Libadwaita desktop app for Ubuntu / GNOME Wayland that captures screen areas, extracts text offline with RapidOCR (Spanish, English & European), auto-copies to the clipboard with notifications, keeps an editable searchable history, and lets you record a custom GNOME global shortcut directly from the UI.
+- **Installation**: User-space installer (`./install.sh`, no `sudo` required) with CLI support (`--capture`, `--file`, `--background`).
+
 ---
 
 ## 🛠️ Usage & Contributions
