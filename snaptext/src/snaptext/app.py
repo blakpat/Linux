@@ -20,6 +20,7 @@ from snaptext.clipboard_notify import (
     copy_to_clipboard,
     read_clipboard_image,
     send_notification,
+    shutdown_clipboard_helper,
 )
 from snaptext.config import ConfigManager
 from snaptext.ocr import OcrEngine
@@ -210,6 +211,7 @@ class SnapTextApplication(Adw.Application):
 
     def quit_cleanly(self) -> None:
         self.watcher.stop()
+        shutdown_clipboard_helper()
         if self._hold_guard:
             self.release()
             self._hold_guard = False
