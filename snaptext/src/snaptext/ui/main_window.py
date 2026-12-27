@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 
 from snaptext import APP_NAME, OCR_LANGUAGES, VERSION, shortcuts
 from snaptext.ocr import clean_whitespace, extract_urls, join_paragraph_lines
@@ -22,6 +22,17 @@ _SOURCE_LABELS = {
 }
 
 _LANG_SHORT = {code: label.split(" / ")[0] for code, label in OCR_LANGUAGES}
+
+
+def _load_thumbnail_texture(path: Path, max_w: int, max_h: int) -> Gdk.Texture | None:
+    """Load an image scaled to fit within (max_w, max_h) so Gtk.Picture keeps compact layout."""
+    if not path.is_file():
+        return None
+    try:
+        pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), max_w, max_h, True)
+        return Gdk.Texture.new_for_pixbuf(pixbuf)
+    except Exception:
+        return None
 
 
 def _relative_time(iso_str: str) -> str:
@@ -363,10 +374,12 @@ class MainWindow(Adw.ApplicationWindow):
         self._preview_btn = Gtk.Button()
         self._preview_btn.add_css_class("flat")
         self._preview_btn.add_css_class("preview-image-frame")
+        self._preview_btn.set_hexpand(False)
+        self._preview_btn.set_halign(Gtk.Align.START)
+        self._preview_btn.set_valign(Gtk.Align.CENTER)
         self._preview_btn.set_tooltip_text("Abrir imagen completa")
         self._preview_btn.connect("clicked", self._on_open_full_image)
         self._preview_picture = Gtk.Picture()
-        self._preview_picture.set_size_request(156, 86)
         self._preview_picture.set_can_shrink(True)
         self._preview_picture.set_content_fit(Gtk.ContentFit.CONTAIN)
         self._preview_btn.set_child(self._preview_picture)
@@ -393,9 +406,13 @@ class MainWindow(Adw.ApplicationWindow):
 
         badges = Gtk.FlowBox()
         badges.set_selection_mode(Gtk.SelectionMode.NONE)
-        badges.set_row_spacing(4)
+        badges.set_row_spacing(6)
         badges.set_column_spacing(6)
+        badges.set_min_children_per_line(3)
         badges.set_max_children_per_line(6)
+        badges.set_homogeneous(False)
+        badges.set_hexpand(True)
+        badges.set_halign(Gtk.Align.FILL)
 
         self._badge_conf = self._make_badge("—", accent=True)
         self._badge_counts = self._make_badge("0 caracteres")
@@ -671,15 +688,24 @@ class MainWindow(Adw.ApplicationWindow):
         hbox.set_margin_top(2)
         hbox.set_margin_bottom(2)
 
+        thumb_frame = Gtk.Box()
+        thumb_frame.set_size_request(56, 44)
+        thumb_frame.set_hexpand(False)
+        thumb_frame.set_vexpand(False)
+        thumb_frame.set_halign(Gtk.Align.START)
+        thumb_frame.set_valign(Gtk.Align.CENTER)
+        thumb_frame.set_overflow(Gtk.Overflow.HIDDEN)
+        thumb_frame.add_css_class("history-thumb")
+
         thumb = Gtk.Picture()
-        thumb.set_size_request(48, 48)
+        thumb.set_size_request(56, 44)
         thumb.set_can_shrink(True)
         thumb.set_content_fit(Gtk.ContentFit.COVER)
-        thumb.add_css_class("history-thumb")
-        img_path = Path(rec.image_path)
-        if img_path.is_file():
-            thumb.set_filename(str(img_path))
-        hbox.append(thumb)
+        tex = _load_thumbnail_texture(Path(rec.image_path), 112, 88)
+        if tex is not None:
+            thumb.set_paintable(tex)
+        thumb_frame.append(thumb)
+        hbox.append(thumb_frame)
 
         vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         vbox.set_hexpand(True)
@@ -720,11 +746,11 @@ class MainWindow(Adw.ApplicationWindow):
         self._main_stack.set_visible_child_name("editor")
 
         img_path = Path(rec.image_path)
-        if img_path.is_file():
-            self._preview_picture.set_filename(str(img_path))
-        else:
-            self._preview_picture.set_paintable(None)
-        self._preview_btn.set_visible(self._preview_expanded and img_path.is_file())
+        tex = _load_thumbnail_texture(img_path, 250, 96)
+        self._preview_picture.set_paintable(tex)
+        if tex is not None:
+            self._preview_picture.set_size_request(min(250, tex.get_width()), min(96, tex.get_height()))
+        self._preview_btn.set_visible(self._preview_expanded and tex is not None)
 
         source_label = _SOURCE_LABELS.get(rec.source, rec.source)
         self._meta_title.set_label(f"{source_label} #{rec.id}")

@@ -9,6 +9,31 @@
 
 ---
 
+## 📸 Screenshots
+
+<p align="center">
+  <img src="assets/preview-main.png" alt="SnapText Main Window — History, Preview & OCR Editor" width="100%"/>
+</p>
+
+*Main workspace with searchable capture history, pinned items, live thumbnail preview, OCR confidence badge, quick actions (copy, join lines, clean, re-scan, export `.txt`, open detected URL), and editable extracted text.*
+
+<p align="center">
+  <img src="assets/preview-welcome.png" alt="SnapText Welcome Screen" width="49%"/>
+  <img src="assets/preview-shortcut.png" alt="SnapText Global Shortcut Dialog" width="49%"/>
+</p>
+
+<p align="center">
+  <em>Left: Empty welcome view with drag &amp; drop support. Right: Interactive GNOME global shortcut recorder with one-click presets.</em>
+</p>
+
+<p align="center">
+  <img src="assets/preview-preferences.png" alt="SnapText Preferences Dialog" width="85%"/>
+</p>
+
+*Preferences for window behavior, OCR language, automatic clipboard copy, notifications, formatting, and screenshot folder monitoring.*
+
+---
+
 ## ✨ Features
 
 - **Wayland-Native Screen Capture**: Uses `org.freedesktop.portal.Screenshot` for smooth interactive area selection with no X11 hacks required.

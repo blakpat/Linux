@@ -18,8 +18,8 @@ class ShortcutDialog(Adw.Dialog):
     ) -> None:
         super().__init__()
         self.set_title("Atajo global de captura")
-        self.set_content_width(470)
-        self.set_content_height(500)
+        self.set_content_width(490)
+        self.set_content_height(680)
 
         self._on_changed = on_changed
         self._recording = False
@@ -39,13 +39,13 @@ class ShortcutDialog(Adw.Dialog):
         scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
 
         clamp = Adw.Clamp()
-        clamp.set_maximum_size(430)
-        clamp.set_margin_top(16)
-        clamp.set_margin_bottom(24)
+        clamp.set_maximum_size(450)
+        clamp.set_margin_top(10)
+        clamp.set_margin_bottom(14)
         clamp.set_margin_start(18)
         clamp.set_margin_end(18)
 
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
 
         intro = Gtk.Label(
             label="Pulsa una combinación desde cualquier aplicación de Ubuntu/GNOME para capturar un área y copiar su texto automáticamente.",

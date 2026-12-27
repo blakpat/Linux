@@ -6,9 +6,9 @@
   font-size: 0.82rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  background-color: alpha(@accent_bg_color, 0.14);
-  color: @accent_color;
-  border: 1px solid alpha(@accent_bg_color, 0.28);
+  background-color: alpha(@accent_bg_color, 0.18);
+  color: mix(@accent_color, @window_fg_color, 0.25);
+  border: 1px solid alpha(@accent_bg_color, 0.35);
   transition: background-color 140ms ease, border-color 140ms ease;
 }
 
@@ -24,7 +24,7 @@
 }
 
 .shortcut-keycap-box {
-  padding: 18px 20px;
+  padding: 12px 18px;
   border-radius: 14px;
   background-color: @card_bg_color;
   border: 1px solid @borders;
@@ -96,17 +96,18 @@
 }
 
 .meta-badge {
-  padding: 2px 8px;
+  padding: 3px 10px;
   border-radius: 999px;
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   font-weight: 600;
-  background-color: alpha(@window_fg_color, 0.07);
-  color: alpha(@window_fg_color, 0.78);
+  background-color: alpha(@window_fg_color, 0.08);
+  color: alpha(@window_fg_color, 0.86);
 }
 
 .meta-badge-accent {
-  background-color: alpha(@accent_bg_color, 0.15);
-  color: @accent_color;
+  background-color: alpha(@accent_bg_color, 0.22);
+  color: mix(@accent_color, @window_fg_color, 0.25);
+  border: 1px solid alpha(@accent_bg_color, 0.35);
 }
 
 .quick-toolbar {
