@@ -113,11 +113,14 @@ chmod 0755 "$DEB_ROOT/usr/bin/meetnote"
 
 cp "$PROJECT_DIR/assets/io.github.meetnote.App.svg" \
     "$DEB_ROOT/usr/share/icons/hicolor/scalable/apps/io.github.meetnote.App.svg"
+cp "$PROJECT_DIR/assets/io.github.meetnote.App-recording.svg" \
+    "$DEB_ROOT/usr/share/icons/hicolor/scalable/apps/io.github.meetnote.App-recording.svg"
 sed "s|Exec=meetnote|Exec=/usr/bin/meetnote|g" \
     "$PROJECT_DIR/desktop/io.github.meetnote.App.desktop" \
     > "$DEB_ROOT/usr/share/applications/io.github.meetnote.App.desktop"
 chmod 0644 "$DEB_ROOT/usr/share/applications/io.github.meetnote.App.desktop"
 chmod 0644 "$DEB_ROOT/usr/share/icons/hicolor/scalable/apps/io.github.meetnote.App.svg"
+chmod 0644 "$DEB_ROOT/usr/share/icons/hicolor/scalable/apps/io.github.meetnote.App-recording.svg"
 
 INSTALLED_SIZE="$(du -sk "$DEB_ROOT/usr" | cut -f1)"
 

@@ -300,3 +300,22 @@ def test_live_preview_pcm_slicing_and_silence(tmp_path: Path) -> None:
     assert off2 == off + 80000
     assert has_speech_energy(samples2)
 
+
+def test_tray_menu_entries() -> None:
+    from meetnote.tray import build_menu_entries
+
+    idle = build_menu_entries(recording=False, paused=False)
+    labels_idle = [p["label"].get_string() for _, p in idle if "label" in p]
+    assert "Mostrar MeetNote" in labels_idle
+    assert "Iniciar grabación" in labels_idle
+    assert "Salir" in labels_idle
+
+    rec = build_menu_entries(recording=True, paused=False)
+    labels_rec = [p["label"].get_string() for _, p in rec if "label" in p]
+    assert "Detener y transcribir" in labels_rec
+    assert "Pausar grabación" in labels_rec
+
+    paused = build_menu_entries(recording=True, paused=True)
+    labels_paused = [p["label"].get_string() for _, p in paused if "label" in p]
+    assert "Reanudar grabación" in labels_paused
+

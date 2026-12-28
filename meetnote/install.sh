@@ -91,9 +91,10 @@ if [[ ":$PATH:" != *":$TARGET_BIN:"* ]]; then
     echo -e "${YELLOW}Note: Add $TARGET_BIN to your PATH to run 'meetnote' directly from the terminal.${NC}"
 fi
 
-# 4. Install SVG icon
-echo -e "\n${BLUE}[4/5] Installing application icon...${NC}"
+# 4. Install SVG icons
+echo -e "\n${BLUE}[4/5] Installing application icons...${NC}"
 cp "$ICON_SRC" "$TARGET_ICONS/io.github.meetnote.App.svg"
+cp "$PROJECT_DIR/assets/io.github.meetnote.App-recording.svg" "$TARGET_ICONS/io.github.meetnote.App-recording.svg"
 gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
 
 # 5. Install desktop entry

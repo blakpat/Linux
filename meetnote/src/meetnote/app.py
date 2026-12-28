@@ -27,6 +27,7 @@ from meetnote.player import AudioPlayer
 from meetnote.recorder import MeetingRecorder
 from meetnote.storage import MeetingMarker, MeetingStore, TranscriptSegment
 from meetnote.transcriber import TranscriptionCancelled, WhisperTranscriber
+from meetnote.tray import TrayIcon
 from meetnote.ui.main_window import MainWindow
 from meetnote.ui.preferences_window import PreferencesWindow
 
@@ -73,6 +74,13 @@ class MeetNoteApplication(Adw.Application):
         self._active_markers: list[MeetingMarker] = []
         self._cancel_events: dict[int, threading.Event] = {}
         self._hold_guard = False
+        self._tray = TrayIcon(
+            on_show=self._show_window,
+            on_toggle_record=self._toggle_recording,
+            on_pause_toggle=self._toggle_pause,
+            on_quit=self._quit_app,
+            icon_theme_path=str(Path.home() / ".local" / "share" / "icons"),
+        )
 
         self.add_main_option(
             "record",
@@ -111,6 +119,7 @@ class MeetNoteApplication(Adw.Application):
         Adw.Application.do_startup(self)
         self._load_css()
         self._register_actions()
+        self._tray.start()
         if not self._hold_guard:
             self.hold()
             self._hold_guard = True
@@ -199,6 +208,18 @@ class MeetNoteApplication(Adw.Application):
 
     # ── Recording Lifecycle ──────────────────────────────────────────────────
 
+    def _show_window(self) -> None:
+        win = self._ensure_window()
+        win.set_visible(True)
+        win.present()
+
+    def _toggle_recording(self) -> None:
+        if self.recorder.is_recording:
+            self._stop_recording(self.config_manager.settings.auto_transcribe)
+        else:
+            self._show_window()
+            self._start_recording(self.config_manager.settings.capture_mode)
+
     def _start_recording(self, capture_mode: str) -> None:
         if self.recorder.is_recording:
             return
@@ -247,6 +268,7 @@ class MeetNoteApplication(Adw.Application):
         self._active_markers = []
         win.set_recording_state(True, paused=False, capture_mode=capture_mode)
         win.update_recording_timer(0.0)
+        self._tray.update_state(recording=True, paused=False, tooltip="MeetNote — Grabando 00:00")
         if self._timer_id is None:
             self._timer_id = GLib.timeout_add(250, self._tick_recording_timer)
         if s.live_preview_enabled:
@@ -298,10 +320,12 @@ class MeetNoteApplication(Adw.Application):
             self.recorder.resume()
             self.live_preview.set_paused(False)
             self.window.set_recording_state(True, paused=False, capture_mode=self.config_manager.settings.capture_mode)
+            self._tray.update_state(recording=True, paused=False)
         else:
             self.recorder.pause()
             self.live_preview.set_paused(True)
             self.window.set_recording_state(True, paused=True, capture_mode=self.config_manager.settings.capture_mode)
+            self._tray.update_state(recording=True, paused=True)
 
     def _add_live_marker(self, text: str) -> None:
         if not self.recorder.is_recording or not self.window:
@@ -316,8 +340,16 @@ class MeetNoteApplication(Adw.Application):
         if not self.recorder.is_recording:
             self._timer_id = None
             return False
+        elapsed = self.recorder.elapsed_sec
         if self.window:
-            self.window.update_recording_timer(self.recorder.elapsed_sec)
+            self.window.update_recording_timer(elapsed)
+        if int(elapsed * 4) % 4 == 0:
+            state_lbl = "En pausa" if self.recorder.is_paused else "Grabando"
+            self._tray.update_state(
+                recording=True,
+                paused=self.recorder.is_paused,
+                tooltip=f"MeetNote — {state_lbl} {format_timestamp(elapsed)}",
+            )
         return True
 
     def _stop_recording(self, auto_transcribe: bool) -> None:
@@ -333,6 +365,7 @@ class MeetNoteApplication(Adw.Application):
             self._timer_id = None
 
         self.live_preview.stop()
+        self._tray.update_state(recording=False, paused=False, tooltip="MeetNote — Guardando audio…")
         win = self._ensure_window()
         win.set_recording_state(False)
         win.show_toast("Guardando audio de la reunión…")
@@ -602,6 +635,7 @@ class MeetNoteApplication(Adw.Application):
     def _quit_app(self) -> None:
         for ev in list(self._cancel_events.values()):
             ev.set()
+        self._tray.stop()
         self.live_preview.stop()
         self.player.stop()
         if self.recorder.is_recording and self._active_meeting_id is not None:

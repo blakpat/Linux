@@ -14,6 +14,7 @@ fi
 
 rm -f "$HOME/.local/bin/meetnote"
 rm -f "$HOME/.local/share/icons/hicolor/scalable/apps/io.github.meetnote.App.svg"
+rm -f "$HOME/.local/share/icons/hicolor/scalable/apps/io.github.meetnote.App-recording.svg"
 rm -f "$HOME/.local/share/applications/io.github.meetnote.App.desktop"
 
 gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
