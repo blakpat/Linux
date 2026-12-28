@@ -415,3 +415,4 @@ class TrayIcon:
             invocation.return_value(GLib.Variant("(aiai)", ([], [])))
             return
         invocation.return_value(None)
+
