@@ -109,7 +109,7 @@ class PreferencesWindow(Adw.PreferencesWindow):
 
     def _build_transcription_page(self) -> None:
         s = self._config.settings
-        page = Adw.PreferencesPage(title="Transcripción", icon_name="format-text-rich-symbolic")
+        page = Adw.PreferencesPage(title="Transcripción", icon_name="document-edit-symbolic")
 
         grp_model = Adw.PreferencesGroup(
             title="Motor Whisper offline (faster-whisper)",

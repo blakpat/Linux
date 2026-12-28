@@ -9,6 +9,31 @@
 
 ---
 
+## 📸 Capturas de pantalla
+
+<p align="center">
+  <img src="assets/preview-main.png" alt="MeetNote — Ventana principal con transcripción dual-track y reproductor" width="100%"/>
+</p>
+
+*Vista principal con biblioteca buscable, badges de metadatos, reproductor integrado y transcripción separada por hablantes (`Tú` vs. `Reunión`) con saltos de tiempo clicables.*
+
+<p align="center">
+  <img src="assets/preview-recording.png" alt="MeetNote — Grabación en vivo con VU meters y marcadores" width="49%"/>
+  <img src="assets/preview-welcome.png" alt="MeetNote — Pantalla de bienvenida" width="49%"/>
+</p>
+
+<p align="center">
+  <em>Izquierda: grabación dual-track en vivo con medidores VU y marcadores rápidos. Derecha: pantalla de bienvenida con selector de modo y soporte de arrastrar y soltar.</em>
+</p>
+
+<p align="center">
+  <img src="assets/preview-preferences.png" alt="MeetNote — Preferencias" width="75%"/>
+</p>
+
+*Preferencias de dispositivos de audio (PipeWire / PulseAudio), formato de almacenamiento, modelo Whisper offline y separación de hablantes.*
+
+---
+
 ## ✨ Características
 
 - **Grabación Dual-Track nativa (PipeWire / PulseAudio vía GStreamer)**:

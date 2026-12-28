@@ -242,32 +242,49 @@ class MainWindow(Adw.ApplicationWindow):
         return self._stack
 
     def _build_welcome_page(self) -> Gtk.Widget:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
-        box.set_valign(Gtk.Align.CENTER)
-        box.set_halign(Gtk.Align.CENTER)
-        box.set_margin_start(32)
-        box.set_margin_end(32)
+        scroller = Gtk.ScrolledWindow(vexpand=True, hexpand=True)
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
 
-        status = Adw.StatusPage()
-        status.set_icon_name("io.github.meetnote.App")
-        status.set_title("Graba y transcribe tus reuniones")
-        status.set_description(
-            "Captura tu micrófono y el audio de Teams, Meet o Zoom al mismo tiempo.\n"
-            "Todo se transcribe 100% offline en tu equipo con Whisper."
+        box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=14,
+            valign=Gtk.Align.CENTER,
+            halign=Gtk.Align.CENTER,
+            margin_start=32,
+            margin_end=32,
+            margin_top=24,
+            margin_bottom=24,
         )
 
-        controls = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, halign=Gtk.Align.CENTER)
+        icon = Gtk.Image.new_from_icon_name("io.github.meetnote.App")
+        icon.set_pixel_size(96)
+        box.append(icon)
 
-        mode_row = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
+        title = Gtk.Label(label="Graba y transcribe tus reuniones", wrap=True, justify=Gtk.Justification.CENTER)
+        title.add_css_class("title-1")
+        box.append(title)
+
+        desc = Gtk.Label(
+            label=(
+                "Captura tu micrófono y el audio de Teams, Meet o Zoom al mismo tiempo.\n"
+                "Todo se transcribe 100% offline en tu equipo con Whisper."
+            ),
+            wrap=True,
+            justify=Gtk.Justification.CENTER,
+        )
+        desc.add_css_class("dim-label")
+        box.append(desc)
+
+        mode_row = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER, margin_top=6)
         mode_row.append(Gtk.Label(label="Modo:"))
         self._welcome_mode_dd = Gtk.DropDown.new_from_strings([label for _, label in CAPTURE_MODES])
         cur_mode = getattr(self._get_settings(), "capture_mode", "both")
         idx = next((i for i, (c, _) in enumerate(CAPTURE_MODES) if c == cur_mode), 0)
         self._welcome_mode_dd.set_selected(idx)
         mode_row.append(self._welcome_mode_dd)
-        controls.append(mode_row)
+        box.append(mode_row)
 
-        btn_row = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
+        btn_row = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER, margin_top=4)
         start_btn = Gtk.Button(label="Iniciar grabación")
         start_btn.add_css_class("suggested-action")
         start_btn.add_css_class("pill")
@@ -278,17 +295,19 @@ class MainWindow(Adw.ApplicationWindow):
         imp_btn.add_css_class("pill")
         imp_btn.connect("clicked", lambda _b: self.open_import_dialog())
         btn_row.append(imp_btn)
-        controls.append(btn_row)
+        box.append(btn_row)
 
         hint = Gtk.Label(
-            label="También puedes arrastrar un archivo .mp3, .m4a, .wav, .ogg, .flac o .mp4 aquí"
+            label="También puedes arrastrar un archivo .mp3, .m4a, .wav, .ogg, .flac o .mp4 aquí",
+            wrap=True,
+            justify=Gtk.Justification.CENTER,
+            margin_top=6,
         )
         hint.add_css_class("welcome-hint")
-        controls.append(hint)
+        box.append(hint)
 
-        status.set_child(controls)
-        box.append(status)
-        return box
+        scroller.set_child(box)
+        return scroller
 
     def _build_recording_page(self) -> Gtk.Widget:
         scroller = Gtk.ScrolledWindow(vexpand=True, hexpand=True)
