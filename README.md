@@ -26,6 +26,11 @@ A curated collection of production-ready automation scripts, endpoint integratio
 - **Description**: Native GTK4 + Libadwaita desktop app for Ubuntu / GNOME Wayland that captures screen areas, extracts text offline with RapidOCR (Spanish, English & European), auto-copies to the clipboard with notifications, keeps an editable searchable history, and lets you record a custom GNOME global shortcut directly from the UI.
 - **Installation**: User-space installer (`./install.sh`, no `sudo` required) with CLI support (`--capture`, `--file`, `--background`).
 
+### 🎙️ [MeetNote — Meeting Recorder & Offline Transcriber](meetnote/)
+- **Path**: `meetnote/install.sh`
+- **Description**: Native GTK4 + Libadwaita desktop app (Ubuntu / Pop!_OS 22.04+) that records microphone and system audio simultaneously via PipeWire / PulseAudio (GStreamer) with dual-track speaker attribution (`Tú` vs. `Reunión`), live VU meters, timestamped markers, integrated player, searchable SQLite library, export (`.md`, `.txt`, `.srt`, `.vtt`, AI summary prompt), and 100% offline transcription with `faster-whisper`.
+- **Installation**: User-space installer (`./install.sh`, no `sudo` required) with CLI support (`--record`, `--toggle`, `--file`, `--background`).
+
 ---
 
 ## 🛠️ Usage & Contributions

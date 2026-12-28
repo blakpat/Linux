@@ -1,0 +1,16 @@
+[project]
+name = "meetnote"
+version = "1.0.0"
+description = "Native Linux GTK4/Libadwaita app to record meetings (mic + system audio) and transcribe them offline using faster-whisper."
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+dependencies = [
+    "faster-whisper>=1.0.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+meetnote = "meetnote.__main__:main"
+

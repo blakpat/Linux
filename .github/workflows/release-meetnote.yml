@@ -1,0 +1,68 @@
+name: Release MeetNote
+
+on:
+  push:
+    tags:
+      - "meetnote-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build/publish (e.g. meetnote-v1.0.0)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version and tag
+        id: meta
+        run: |
+          if [[ -n "${{ github.event.inputs.tag }}" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/meetnote-v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            VER="$(python3 -c "import pathlib, re; t=pathlib.Path('meetnote/pyproject.toml').read_text(); print(re.search(r'^version\s*=\s*\"([^\"]+)\"', t, re.M).group(1))")"
+            TAG="meetnote-v${VER}"
+          fi
+          VERSION="${TAG#meetnote-v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Install validation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            dpkg desktop-file-utils python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
+            gir1.2-gstreamer-1.0 gir1.2-notify-0.7
+
+      - name: Run syntax and desktop entry checks
+        run: |
+          python3 -m py_compile $(find meetnote/src -name '*.py')
+          desktop-file-validate meetnote/desktop/io.github.meetnote.App.desktop
+
+      - name: Build .deb, .tar.gz, and SHA256SUMS.txt
+        run: |
+          chmod +x meetnote/packaging/build-release.sh
+          ./meetnote/packaging/build-release.sh "${{ steps.meta.outputs.version }}"
+          dpkg-deb --info "meetnote/dist/meetnote_${{ steps.meta.outputs.version }}_all.deb"
+          dpkg-deb --contents "meetnote/dist/meetnote_${{ steps.meta.outputs.version }}_all.deb"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "MeetNote v${{ steps.meta.outputs.version }}"
+          generate_release_notes: true
+          files: |
+            meetnote/dist/meetnote_${{ steps.meta.outputs.version }}_all.deb
+            meetnote/dist/meetnote-${{ steps.meta.outputs.version }}-linux.tar.gz
+            meetnote/dist/SHA256SUMS.txt
+

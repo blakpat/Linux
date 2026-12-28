@@ -1,0 +1,217 @@
+/* MeetNote — native Libadwaita styling (Light & Dark compatible, Adw 1.1+) */
+
+.sidebar-pane {
+  background-color: @sidebar_bg_color;
+}
+
+.meeting-list {
+  background-color: transparent;
+}
+
+.meeting-row {
+  border-radius: 10px;
+  margin: 2px 6px;
+  padding: 8px 10px;
+}
+
+.meeting-list row:selected {
+  background-color: alpha(@accent_bg_color, 0.16);
+}
+
+.meeting-row-title {
+  font-weight: 600;
+  font-size: 0.93rem;
+}
+
+.meeting-row-meta {
+  font-size: 0.78rem;
+  color: alpha(@window_fg_color, 0.62);
+}
+
+.status-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background-color: alpha(@window_fg_color, 0.08);
+  color: alpha(@window_fg_color, 0.80);
+}
+
+.status-chip-done {
+  background-color: alpha(#2ec27e, 0.20);
+  color: mix(#2ec27e, @window_fg_color, 0.25);
+}
+
+.status-chip-working {
+  background-color: alpha(@accent_bg_color, 0.20);
+  color: mix(@accent_color, @window_fg_color, 0.25);
+}
+
+.status-chip-error {
+  background-color: alpha(#e01b24, 0.20);
+  color: mix(#e01b24, @window_fg_color, 0.25);
+}
+
+.meta-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background-color: alpha(@window_fg_color, 0.08);
+  color: alpha(@window_fg_color, 0.85);
+}
+
+.meta-badge-accent {
+  background-color: alpha(@accent_bg_color, 0.18);
+  color: mix(@accent_color, @window_fg_color, 0.25);
+  border: 1px solid alpha(@accent_bg_color, 0.30);
+}
+
+.record-dot {
+  min-width: 14px;
+  min-height: 14px;
+  border-radius: 999px;
+  background-color: #e01b24;
+  box-shadow: 0 0 0 4px alpha(#e01b24, 0.22);
+}
+
+.record-dot-paused {
+  background-color: #e5a50a;
+  box-shadow: 0 0 0 4px alpha(#e5a50a, 0.22);
+}
+
+.record-dot-dim {
+  background-color: alpha(#e01b24, 0.45);
+  box-shadow: 0 0 0 2px alpha(#e01b24, 0.10);
+}
+
+.record-timer {
+  font-size: 3.1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+
+.record-card {
+  background-color: @card_bg_color;
+  border: 1px solid @borders;
+  border-radius: 16px;
+  padding: 20px 24px;
+}
+
+.player-card {
+  background-color: @card_bg_color;
+  border: 1px solid @borders;
+  border-radius: 12px;
+  padding: 8px 14px;
+}
+
+.player-time {
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  color: alpha(@window_fg_color, 0.70);
+}
+
+.progress-banner {
+  background-color: alpha(@accent_bg_color, 0.12);
+  border: 1px solid alpha(@accent_bg_color, 0.28);
+  border-radius: 12px;
+  padding: 10px 14px;
+}
+
+.segment-row {
+  background-color: @card_bg_color;
+  border: 1px solid alpha(@borders, 0.65);
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+
+.segment-ts {
+  padding: 2px 8px;
+  min-height: 22px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background-color: alpha(@window_fg_color, 0.07);
+}
+
+.speaker-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.speaker-mic {
+  background-color: alpha(@accent_bg_color, 0.20);
+  color: mix(@accent_color, @window_fg_color, 0.20);
+}
+
+.speaker-system {
+  background-color: alpha(#26a269, 0.20);
+  color: mix(#26a269, @window_fg_color, 0.20);
+}
+
+.editor-card {
+  background-color: @view_bg_color;
+  border: 1px solid @borders;
+  border-radius: 12px;
+}
+
+.editor-text {
+  font-size: 0.96rem;
+  line-height: 1.5;
+  padding: 12px 14px;
+}
+
+.editor-text text {
+  background-color: transparent;
+  color: @view_fg_color;
+  caret-color: @accent_color;
+}
+
+.title-entry {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.vu-meter trough {
+  min-height: 10px;
+  border-radius: 999px;
+  background-color: alpha(@window_fg_color, 0.10);
+}
+
+.vu-meter progress {
+  min-height: 10px;
+  border-radius: 999px;
+  background-color: #2ec27e;
+}
+
+.vu-meter-sys progress {
+  background-color: @accent_bg_color;
+}
+
+.marker-card {
+  background-color: @card_bg_color;
+  border: 1px solid alpha(@borders, 0.7);
+  border-radius: 10px;
+  padding: 6px 10px;
+}
+
+.drop-highlight {
+  outline: 2px dashed @accent_bg_color;
+  outline-offset: -8px;
+  background-color: alpha(@accent_bg_color, 0.06);
+}
+
+.welcome-hint {
+  font-size: 0.85rem;
+  color: alpha(@window_fg_color, 0.60);
+}
+
+.rec-indicator-btn {
+  color: #e01b24;
+  font-weight: 600;
+}
+
