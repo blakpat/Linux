@@ -16,7 +16,10 @@ from meetnote import (
     WHISPER_MODELS,
 )
 from meetnote.exporter import format_timestamp
+from meetnote.live_preview import LivePreviewLine
 from meetnote.storage import MeetingMarker, MeetingRecord, MeetingStore, TranscriptSegment
+
+_PARTICIPANT_CLASSES = ["speaker-p1", "speaker-p2", "speaker-p3", "speaker-p4", "speaker-p5"]
 
 _STATUS_LABELS = {
     "pending": ("Sin transcribir", "status-chip"),
@@ -69,9 +72,12 @@ class MainWindow(Adw.ApplicationWindow):
         on_pause_toggle: Callable[[], None],
         on_stop_recording: Callable[[bool], None],
         on_add_live_marker: Callable[[str], None],
+        on_live_preview_toggled: Callable[[bool], None],
         on_import_file: Callable[[Path], None],
         on_transcribe_requested: Callable[[int], None],
         on_cancel_transcription: Callable[[int], None],
+        on_rename_speaker: Callable[[int, str, str], None],
+        on_reassign_segment_speaker: Callable[[int, int, str], None],
         on_copy_text: Callable[[str, str], None],
         on_export_requested: Callable[[int, str], None],
         on_open_folder: Callable[[int], None],
@@ -98,9 +104,12 @@ class MainWindow(Adw.ApplicationWindow):
         self._on_pause_toggle = on_pause_toggle
         self._on_stop_recording = on_stop_recording
         self._on_add_live_marker = on_add_live_marker
+        self._on_live_preview_toggled = on_live_preview_toggled
         self._on_import_file = on_import_file
         self._on_transcribe_requested = on_transcribe_requested
         self._on_cancel_transcription = on_cancel_transcription
+        self._on_rename_speaker = on_rename_speaker
+        self._on_reassign_segment_speaker = on_reassign_segment_speaker
         self._on_copy_text = on_copy_text
         self._on_export_requested = on_export_requested
         self._on_open_folder = on_open_folder
@@ -128,6 +137,8 @@ class MainWindow(Adw.ApplicationWindow):
         self._player_duration = 0.0
         self._active_transcribe_id: int | None = None
         self._live_segments: list[TranscriptSegment] = []
+        self._speaker_color_map: dict[str, str] = {}
+        self._live_preview_count = 0
 
         self._build_ui()
         self._setup_drop_target()
@@ -383,6 +394,43 @@ class MainWindow(Adw.ApplicationWindow):
         card.append(btn_row)
 
         outer.append(card)
+
+        # Live transcript preview during recording
+        lp_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        lp_card.add_css_class("record-card")
+        lp_hdr = Gtk.Box(spacing=8)
+        lp_title = Gtk.Label(label="Vista previa en vivo", xalign=0.0, hexpand=True)
+        lp_title.add_css_class("heading")
+        lp_hdr.append(lp_title)
+        self._lp_status_lbl = Gtk.Label(label="Listo")
+        self._lp_status_lbl.add_css_class("live-preview-status")
+        lp_hdr.append(self._lp_status_lbl)
+        self._lp_switch = Gtk.Switch(
+            active=bool(getattr(self._get_settings(), "live_preview_enabled", True)),
+            valign=Gtk.Align.CENTER,
+        )
+        self._lp_switch.set_tooltip_text("Activar/desactivar transcripción provisional en vivo")
+        self._lp_switch.connect("notify::active", self._on_lp_switch_toggled)
+        lp_hdr.append(self._lp_switch)
+        lp_card.append(lp_hdr)
+
+        self._lp_scroll = Gtk.ScrolledWindow()
+        self._lp_scroll.add_css_class("live-preview-scroll")
+        self._lp_scroll.set_min_content_height(110)
+        self._lp_scroll.set_max_content_height(210)
+        self._lp_scroll.set_propagate_natural_height(True)
+        self._lp_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self._lp_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self._lp_empty_lbl = Gtk.Label(
+            label="El texto aparecerá aquí cada pocos segundos mientras hablas…",
+            xalign=0.0,
+            wrap=True,
+        )
+        self._lp_empty_lbl.add_css_class("dim-label")
+        self._lp_box.append(self._lp_empty_lbl)
+        self._lp_scroll.set_child(self._lp_box)
+        lp_card.append(self._lp_scroll)
+        outer.append(lp_card)
 
         # Quick timestamped marker capture during live call
         marker_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -680,9 +728,15 @@ class MainWindow(Adw.ApplicationWindow):
 
     def sync_preferences(self) -> None:
         self._sync_cta_dropdowns()
-        cur_mode = getattr(self._get_settings(), "capture_mode", "both")
+        s = self._get_settings()
+        cur_mode = getattr(s, "capture_mode", "both")
         idx = next((i for i, (c, _) in enumerate(CAPTURE_MODES) if c == cur_mode), 0)
         self._welcome_mode_dd.set_selected(idx)
+        lp_enabled = bool(getattr(s, "live_preview_enabled", True))
+        self._updating_ui = True
+        self._lp_switch.set_active(lp_enabled)
+        self._updating_ui = False
+        self._lp_scroll.set_visible(lp_enabled)
 
     def reload_meetings(self, *, select_id: int | None = None, select_first: bool = False) -> None:
         meetings = self._store.list(search=self._search_query, pinned_only=self._pinned_only)
@@ -743,6 +797,13 @@ class MainWindow(Adw.ApplicationWindow):
             self._rec_dot.remove_css_class("record-dot-dim")
             if paused:
                 self._rec_dot.add_css_class("record-dot-paused")
+            lp_enabled = bool(getattr(self._get_settings(), "live_preview_enabled", True))
+            self._updating_ui = True
+            self._lp_switch.set_active(lp_enabled)
+            self._updating_ui = False
+            self._lp_scroll.set_visible(lp_enabled)
+            if paused:
+                self._lp_status_lbl.set_text("En pausa")
             self._stack.set_visible_child_name("recording")
             self._start_pulse()
         else:
@@ -754,6 +815,54 @@ class MainWindow(Adw.ApplicationWindow):
             self._sys_meter.set_fraction(0.0)
             self._clear_box(self._live_markers_box)
             self._live_marker_entry.set_text("")
+            self.reset_live_preview()
+
+    def reset_live_preview(self) -> None:
+        self._live_preview_count = 0
+        self._clear_box(self._lp_box)
+        self._lp_empty_lbl = Gtk.Label(
+            label="El texto aparecerá aquí cada pocos segundos mientras hablas…",
+            xalign=0.0,
+            wrap=True,
+        )
+        self._lp_empty_lbl.add_css_class("dim-label")
+        self._lp_box.append(self._lp_empty_lbl)
+        self._lp_status_lbl.set_text("Listo")
+
+    def set_live_preview_status(self, text: str) -> None:
+        self._lp_status_lbl.set_text(text)
+
+    def append_live_preview_line(self, line: LivePreviewLine) -> None:
+        if self._live_preview_count == 0:
+            self._clear_box(self._lp_box)
+        self._live_preview_count += 1
+        # Keep last 40 preview lines so recording view stays snappy
+        if self._live_preview_count > 40:
+            first = self._lp_box.get_first_child()
+            if first is not None:
+                self._lp_box.remove(first)
+
+        row = Gtk.Box(spacing=8)
+        row.add_css_class("live-preview-line")
+        ts = Gtk.Label(label=format_timestamp(line.time_sec), valign=Gtk.Align.START)
+        ts.add_css_class("segment-ts")
+        row.append(ts)
+
+        sp = Gtk.Label(label=line.speaker, valign=Gtk.Align.START)
+        sp.add_css_class("speaker-pill")
+        sp.add_css_class(self._speaker_css_class(line.speaker))
+        row.append(sp)
+
+        txt = Gtk.Label(label=line.text, xalign=0.0, wrap=True, hexpand=True)
+        row.append(txt)
+        self._lp_box.append(row)
+
+        def _scroll_bottom() -> bool:
+            vadj = self._lp_scroll.get_vadjustment()
+            vadj.set_value(max(0.0, vadj.get_upper() - vadj.get_page_size()))
+            return False
+
+        GLib.idle_add(_scroll_bottom)
 
     def update_recording_timer(self, elapsed_sec: float) -> None:
         self._rec_timer_lbl.set_text(format_timestamp(elapsed_sec))
@@ -916,6 +1025,9 @@ class MainWindow(Adw.ApplicationWindow):
                 self._add_badge(self._meta_box, f"Whisper {rec.model}")
             if rec.mic_path and rec.system_path:
                 self._add_badge(self._meta_box, "Dual-Track")
+            unique_speakers = {s.speaker for s in rec.segments if s.speaker}
+            if len(unique_speakers) >= 2:
+                self._add_badge(self._meta_box, f"{len(unique_speakers)} personas")
 
             # Transcription state
             is_working = rec.status == "transcribing" or self._active_transcribe_id == rec.id
@@ -942,11 +1054,15 @@ class MainWindow(Adw.ApplicationWindow):
                 self._on_player_stop()
 
             # Transcript view
+            self._speaker_color_map = {}
             self._transcript_buf.set_text(rec.transcript_text)
             self._clear_box(self._segments_box)
             if rec.segments:
-                for seg in rec.segments:
-                    self._segments_box.append(self._build_segment_row(seg))
+                all_speakers = sorted({s.speaker for s in rec.segments if s.speaker})
+                for idx, seg in enumerate(rec.segments):
+                    self._segments_box.append(
+                        self._build_segment_row(seg, segment_index=idx, all_speakers=all_speakers)
+                    )
                 self._view_toggle_box.set_visible(True)
                 self._transcript_stack.set_visible_child_name(
                     "segments" if self._seg_mode_btn.get_active() else "text"
@@ -970,7 +1086,26 @@ class MainWindow(Adw.ApplicationWindow):
         finally:
             self._updating_ui = False
 
-    def _build_segment_row(self, seg: TranscriptSegment) -> Gtk.Widget:
+    def _speaker_css_class(self, speaker: str) -> str:
+        settings = self._get_settings()
+        mic_lbl = getattr(settings, "speaker_mic_label", "Tú")
+        sys_lbl = getattr(settings, "speaker_system_label", "Reunión")
+        if speaker == mic_lbl:
+            return "speaker-mic"
+        if speaker == sys_lbl:
+            return "speaker-system"
+        if speaker not in self._speaker_color_map:
+            slot = len(self._speaker_color_map) % len(_PARTICIPANT_CLASSES)
+            self._speaker_color_map[speaker] = _PARTICIPANT_CLASSES[slot]
+        return self._speaker_color_map[speaker]
+
+    def _build_segment_row(
+        self,
+        seg: TranscriptSegment,
+        *,
+        segment_index: int | None = None,
+        all_speakers: list[str] | None = None,
+    ) -> Gtk.Widget:
         row = Gtk.Box(spacing=10)
         row.add_css_class("segment-row")
 
@@ -983,17 +1118,85 @@ class MainWindow(Adw.ApplicationWindow):
 
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True)
         if seg.speaker:
-            sp_lbl = Gtk.Label(label=seg.speaker, halign=Gtk.Align.START)
+            sp_btn = Gtk.MenuButton(halign=Gtk.Align.START)
+            sp_btn.set_has_frame(False)
+            sp_btn.add_css_class("speaker-btn")
+            sp_lbl = Gtk.Label(label=seg.speaker)
             sp_lbl.add_css_class("speaker-pill")
-            settings = self._get_settings()
-            mic_lbl = getattr(settings, "speaker_mic_label", "Tú")
-            sp_lbl.add_css_class("speaker-mic" if seg.speaker == mic_lbl else "speaker-system")
-            body.append(sp_lbl)
+            sp_lbl.add_css_class(self._speaker_css_class(seg.speaker))
+            sp_btn.set_child(sp_lbl)
+            sp_btn.set_tooltip_text("Clic para renombrar o cambiar hablante")
+            if segment_index is not None and self._current_record is not None:
+                sp_btn.set_popover(
+                    self._build_speaker_popover(
+                        meeting_id=self._current_record.id,
+                        segment_index=segment_index,
+                        current_speaker=seg.speaker,
+                        all_speakers=all_speakers or [seg.speaker],
+                        btn=sp_btn,
+                    )
+                )
+            body.append(sp_btn)
 
         text_lbl = Gtk.Label(label=seg.text, xalign=0.0, wrap=True, selectable=True)
         body.append(text_lbl)
         row.append(body)
         return row
+
+    def _build_speaker_popover(
+        self,
+        *,
+        meeting_id: int,
+        segment_index: int,
+        current_speaker: str,
+        all_speakers: list[str],
+        btn: Gtk.MenuButton,
+    ) -> Gtk.Popover:
+        pop = Gtk.Popover()
+        box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=8,
+            margin_start=10,
+            margin_end=10,
+            margin_top=10,
+            margin_bottom=10,
+        )
+        box.append(Gtk.Label(label=f"Renombrar «{current_speaker}» en toda la reunión:", xalign=0.0))
+
+        ren_row = Gtk.Box(spacing=6)
+        entry = Gtk.Entry(text=current_speaker, width_chars=18)
+        ren_btn = Gtk.Button(label="Renombrar")
+        ren_btn.add_css_class("suggested-action")
+
+        def _do_rename(_w) -> None:
+            new_name = entry.get_text().strip()
+            pop.popdown()
+            if new_name and new_name != current_speaker:
+                self._on_rename_speaker(meeting_id, current_speaker, new_name)
+
+        entry.connect("activate", _do_rename)
+        ren_btn.connect("clicked", _do_rename)
+        ren_row.append(entry)
+        ren_row.append(ren_btn)
+        box.append(ren_row)
+
+        others = [sp for sp in all_speakers if sp != current_speaker]
+        if others:
+            box.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+            box.append(Gtk.Label(label="Cambiar solo este fragmento a:", xalign=0.0))
+            for other in others:
+                b = Gtk.Button(label=other, halign=Gtk.Align.FILL)
+                b.add_css_class("flat")
+
+                def _do_reassign(_w, target=other) -> None:
+                    pop.popdown()
+                    self._on_reassign_segment_speaker(meeting_id, segment_index, target)
+
+                b.connect("clicked", _do_reassign)
+                box.append(b)
+
+        pop.set_child(box)
+        return pop
 
     def _render_detail_markers(self, rec: MeetingRecord) -> None:
         self._clear_box(self._detail_markers_box)
@@ -1127,6 +1330,13 @@ class MainWindow(Adw.ApplicationWindow):
             return
         self._live_marker_entry.set_text("")
         self._on_add_live_marker(text)
+
+    def _on_lp_switch_toggled(self, sw: Gtk.Switch, _pspec) -> None:
+        if self._updating_ui:
+            return
+        enabled = sw.get_active()
+        self._lp_scroll.set_visible(enabled)
+        self._on_live_preview_toggled(enabled)
 
     def _on_add_detail_marker(self, _widget) -> None:
         if not self._current_record:

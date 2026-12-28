@@ -212,3 +212,91 @@ def test_merge_speaker_segments() -> None:
     merged = merge_speaker_segments(segs)
     assert [s.text for s in merged] == ["Primero", "Segundo"]
 
+
+def test_speaker_rename_and_reassign(tmp_path: Path) -> None:
+    store = MeetingStore(tmp_path / "meetings.db", tmp_path / "recordings")
+    try:
+        segs = [
+            TranscriptSegment(0.0, 3.0, "Hola", "Tú"),
+            TranscriptSegment(3.5, 6.0, "Qué tal", "Participante 1"),
+            TranscriptSegment(6.5, 9.0, "Bien, gracias", "Participante 2"),
+            TranscriptSegment(9.5, 12.0, "Empecemos", "Participante 1"),
+        ]
+        rec = store.create(title="Retro", duration_sec=12.0, status="done")
+        store.update(rec.id, segments=segs, transcript_text=segments_to_plain_text(segs))
+
+        renamed = store.rename_speaker(rec.id, "Participante 1", "Ana")
+        assert renamed is not None
+        assert [s.speaker for s in renamed.segments] == ["Tú", "Ana", "Participante 2", "Ana"]
+        assert "Ana: Qué tal" in renamed.transcript_text
+        assert "Participante 1" not in renamed.transcript_text
+
+        reassigned = store.update_segment_speaker(rec.id, 2, "Carlos")
+        assert reassigned is not None
+        assert reassigned.segments[2].speaker == "Carlos"
+        assert "Carlos: Bien, gracias" in reassigned.transcript_text
+    finally:
+        store.close()
+
+
+def test_diarizer_clustering_and_fbank() -> None:
+    import numpy as np
+
+    from meetnote.diarizer import (
+        cluster_embeddings,
+        compute_fbank_80,
+        relabel_by_first_appearance,
+    )
+
+    # Synthetic sine wave -> 80-bin fbank shape & finite values
+    t = np.linspace(0, 1.5, 24000, endpoint=False, dtype=np.float32)
+    wav = 0.5 * np.sin(2.0 * np.pi * 220.0 * t)
+    feats = compute_fbank_80(wav)
+    assert feats.ndim == 2 and feats.shape[1] == 80 and feats.shape[0] > 100
+    assert np.isfinite(feats).all()
+
+    # Two clearly separated speaker clusters + fixed k=2 check
+    embs = np.array(
+        [
+            [1.0, 0.05, 0.0],
+            [0.98, 0.02, 0.04],
+            [0.0, 1.0, 0.05],
+            [0.03, 0.99, 0.02],
+        ],
+        dtype=np.float32,
+    )
+    labels = cluster_embeddings(embs, num_speakers=0, distance_threshold=0.3)
+    assert labels == [0, 0, 1, 1]
+    assert relabel_by_first_appearance(labels) == [
+        "Participante 1",
+        "Participante 1",
+        "Participante 2",
+        "Participante 2",
+    ]
+    assert relabel_by_first_appearance([5, 5], single_fallback="Reunión") == ["Reunión", "Reunión"]
+
+
+def test_live_preview_pcm_slicing_and_silence(tmp_path: Path) -> None:
+    import numpy as np
+
+    from meetnote.live_preview import has_speech_energy, read_pcm16_slice
+
+    wav_path = tmp_path / ".raw_mic.wav"
+    silent = [0] * (16000 * 3)
+    _write_test_wav(wav_path, silent)
+
+    samples, off = read_pcm16_slice(wav_path, 44)
+    assert samples.size == 16000 * 3
+    assert off == 44 + 16000 * 3 * 2
+    assert not has_speech_energy(samples)
+
+    # Append 2.5s of tone
+    tone = (0.2 * 32767 * np.sin(2.0 * np.pi * 300.0 * np.linspace(0, 2.5, 40000, endpoint=False))).astype("<i2")
+    with open(wav_path, "ab") as fh:
+        fh.write(tone.tobytes())
+
+    samples2, off2 = read_pcm16_slice(wav_path, off)
+    assert samples2.size == 40000
+    assert off2 == off + 80000
+    assert has_speech_energy(samples2)
+

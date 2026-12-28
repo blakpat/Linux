@@ -4,7 +4,7 @@ from __future__ import annotations
 
 APP_ID = "io.github.meetnote.App"
 APP_NAME = "MeetNote"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 # (code, display_label, approx_size_hint)
 WHISPER_MODELS: list[tuple[str, str, str]] = [
@@ -13,6 +13,23 @@ WHISPER_MODELS: list[tuple[str, str, str]] = [
     ("small", "Small (recomendado)", "~480 MB"),
     ("medium", "Medium (alta precisión)", "~1.5 GB"),
     ("large-v3-turbo", "Large v3 Turbo (máxima calidad)", "~1.6 GB"),
+]
+
+# Models offered for live preview while recording (fast CPU options)
+LIVE_PREVIEW_MODELS: list[tuple[str, str, str]] = [
+    ("tiny", "Tiny (mínima CPU)", "~75 MB"),
+    ("base", "Base (recomendado)", "~145 MB"),
+    ("small", "Small (alta calidad, más CPU)", "~480 MB"),
+]
+
+# (count, label) — 0 means automatic clustering by similarity threshold
+DIARIZATION_SPEAKER_COUNTS: list[tuple[int, str]] = [
+    (0, "Automático"),
+    (2, "2 personas"),
+    (3, "3 personas"),
+    (4, "4 personas"),
+    (5, "5 personas"),
+    (6, "6 personas"),
 ]
 
 # (code, display_label)
@@ -59,4 +76,4 @@ SUPPORTED_AUDIO_EXTENSIONS = {
 
 DEFAULT_SPEAKER_MIC = "Tú"
 DEFAULT_SPEAKER_SYSTEM = "Reunión"
-
+DEFAULT_SPEAKER_PREFIX = "Participante"

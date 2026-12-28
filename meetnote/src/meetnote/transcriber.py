@@ -1,4 +1,4 @@
-"""Offline meeting transcription powered by faster-whisper (CTranslate2)."""
+"""Offline meeting transcription powered by faster-whisper + ONNX speaker diarization."""
 
 from __future__ import annotations
 
@@ -9,7 +9,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from meetnote import DEFAULT_SPEAKER_MIC, DEFAULT_SPEAKER_SYSTEM
+from meetnote import DEFAULT_SPEAKER_MIC, DEFAULT_SPEAKER_PREFIX, DEFAULT_SPEAKER_SYSTEM
+from meetnote.diarizer import SpeakerDiarizer
 from meetnote.exporter import segments_to_plain_text
 from meetnote.storage import TranscriptSegment
 
@@ -27,22 +28,24 @@ class TranscriptionResult:
     detected_language: str
     duration_sec: float
     model_name: str
+    speaker_count: int = 0
 
 
 def merge_speaker_segments(segments: list[TranscriptSegment]) -> list[TranscriptSegment]:
-    """Sort segments chronologically and merge tiny adjacent duplicates from same speaker."""
+    """Sort segments chronologically and drop empty text entries."""
     cleaned = [s for s in segments if s.text.strip()]
     cleaned.sort(key=lambda s: (s.start, s.end))
     return cleaned
 
 
 class WhisperTranscriber:
-    """Lazy-loading, cached faster-whisper engine with dual-track speaker labeling."""
+    """Lazy-loading, cached faster-whisper engine with dual-track + multi-speaker diarization."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._model = None
         self._loaded_key: tuple[str, int] | None = None
+        self.diarizer = SpeakerDiarizer()
 
     def _get_model(self, model_name: str, cpu_threads: int = 0):
         threads = cpu_threads if cpu_threads > 0 else max(1, min(8, (os.cpu_count() or 4) - 1))
@@ -140,6 +143,9 @@ class WhisperTranscriber:
         separate_speakers: bool = True,
         speaker_mic_label: str = DEFAULT_SPEAKER_MIC,
         speaker_system_label: str = DEFAULT_SPEAKER_SYSTEM,
+        diarization_enabled: bool = True,
+        diarization_num_speakers: int = 0,
+        diarization_threshold: float = 0.44,
         cpu_threads: int = 0,
         cancel_event: threading.Event | None = None,
         on_progress: Callable[[float, str], None] | None = None,
@@ -162,10 +168,12 @@ class WhisperTranscriber:
             and system_path.is_file()
         )
 
+        diar_scale = 0.12 if diarization_enabled else 0.0
+
         if has_dual:
             assert mic_path is not None and system_path is not None
             if on_progress:
-                on_progress(0.06, f"Transcribiendo {speaker_mic_label}…")
+                on_progress(0.05, f"Transcribiendo {speaker_mic_label}…")
             mic_segs, mic_lang, mic_dur = self._transcribe_single(
                 model,
                 mic_path,
@@ -173,8 +181,8 @@ class WhisperTranscriber:
                 vad_filter=vad_filter,
                 speaker=speaker_mic_label,
                 cancel_event=cancel_event,
-                progress_offset=0.06,
-                progress_scale=0.45,
+                progress_offset=0.05,
+                progress_scale=0.40,
                 on_progress=on_progress,
                 on_segment=on_segment,
             )
@@ -185,11 +193,26 @@ class WhisperTranscriber:
                 vad_filter=vad_filter,
                 speaker=speaker_system_label,
                 cancel_event=cancel_event,
-                progress_offset=0.51,
-                progress_scale=0.47,
+                progress_offset=0.45,
+                progress_scale=(0.50 - diar_scale),
                 on_progress=on_progress,
                 on_segment=on_segment,
             )
+            if diarization_enabled and len(sys_segs) >= 2:
+                if cancel_event and cancel_event.is_set():
+                    raise TranscriptionCancelled("Transcripción cancelada.")
+                if on_progress:
+                    on_progress(0.88, "Detectando personas en la reunión…")
+                sys_segs = self.diarizer.assign_speakers(
+                    system_path,
+                    sys_segs,
+                    num_speakers=diarization_num_speakers,
+                    distance_threshold=diarization_threshold,
+                    prefix=DEFAULT_SPEAKER_PREFIX,
+                    single_fallback=speaker_system_label,
+                    cancel_event=cancel_event,
+                )
+
             merged = merge_speaker_segments(mic_segs + sys_segs)
             detected_lang = mic_lang or sys_lang or (language if language != "auto" else "")
             duration = max(mic_dur, sys_dur)
@@ -197,7 +220,7 @@ class WhisperTranscriber:
             if not audio_path.is_file():
                 raise FileNotFoundError(f"No se encuentra el archivo de audio: {audio_path}")
             if on_progress:
-                on_progress(0.06, "Transcribiendo audio…")
+                on_progress(0.05, "Transcribiendo audio…")
             merged, detected_lang, duration = self._transcribe_single(
                 model,
                 audio_path,
@@ -205,12 +228,27 @@ class WhisperTranscriber:
                 vad_filter=vad_filter,
                 speaker="",
                 cancel_event=cancel_event,
-                progress_offset=0.06,
-                progress_scale=0.92,
+                progress_offset=0.05,
+                progress_scale=(0.92 - diar_scale),
                 on_progress=on_progress,
                 on_segment=on_segment,
             )
+            if diarization_enabled and len(merged) >= 2:
+                if cancel_event and cancel_event.is_set():
+                    raise TranscriptionCancelled("Transcripción cancelada.")
+                if on_progress:
+                    on_progress(0.88, "Detectando personas en el audio…")
+                merged = self.diarizer.assign_speakers(
+                    audio_path,
+                    merged,
+                    num_speakers=diarization_num_speakers,
+                    distance_threshold=diarization_threshold,
+                    prefix=DEFAULT_SPEAKER_PREFIX,
+                    single_fallback="",
+                    cancel_event=cancel_event,
+                )
 
+        unique_speakers = {s.speaker for s in merged if s.speaker}
         if on_progress:
             on_progress(1.0, "Transcripción completada")
 
@@ -220,5 +258,5 @@ class WhisperTranscriber:
             detected_language=detected_lang,
             duration_sec=duration,
             model_name=model_name,
+            speaker_count=len(unique_speakers),
         )
-

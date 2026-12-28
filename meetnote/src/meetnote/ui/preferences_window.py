@@ -6,7 +6,14 @@ from collections.abc import Callable
 
 from gi.repository import Adw, Gtk
 
-from meetnote import AUDIO_FORMATS, CAPTURE_MODES, TRANSCRIPTION_LANGUAGES, WHISPER_MODELS
+from meetnote import (
+    AUDIO_FORMATS,
+    CAPTURE_MODES,
+    DIARIZATION_SPEAKER_COUNTS,
+    LIVE_PREVIEW_MODELS,
+    TRANSCRIPTION_LANGUAGES,
+    WHISPER_MODELS,
+)
 from meetnote.audio_devices import AudioDevice, list_audio_devices
 from meetnote.config import ConfigManager
 
@@ -187,6 +194,74 @@ class PreferencesWindow(Adw.PreferencesWindow):
         grp_speakers.add(sys_lbl_row)
 
         page.add(grp_speakers)
+
+        grp_diar = Adw.PreferencesGroup(
+            title="Detección de personas (Diarización ONNX)",
+            description="Identifica distintas voces en la pista de la reunión o en audios importados (WeSpeaker ~25 MB, 100% offline y sin token).",
+        )
+        diar_row = Adw.ActionRow(
+            title="Detectar múltiples participantes",
+            subtitle="Etiqueta como Participante 1, Participante 2… y permite renombrarlos",
+        )
+        self._diar_switch = Gtk.Switch(active=s.diarization_enabled, valign=Gtk.Align.CENTER)
+        self._diar_switch.connect("notify::active", self._on_diar_toggled)
+        diar_row.add_suffix(self._diar_switch)
+        diar_row.set_activatable_widget(self._diar_switch)
+        grp_diar.add(diar_row)
+
+        self._diar_count_row = Adw.ComboRow(title="Número de personas")
+        self._diar_count_row.set_model(
+            Gtk.StringList.new([lbl for _, lbl in DIARIZATION_SPEAKER_COUNTS])
+        )
+        dc_idx = next(
+            (i for i, (c, _) in enumerate(DIARIZATION_SPEAKER_COUNTS) if c == s.diarization_num_speakers),
+            0,
+        )
+        self._diar_count_row.set_selected(dc_idx)
+        self._diar_count_row.connect("notify::selected", self._on_diar_count_changed)
+        grp_diar.add(self._diar_count_row)
+        page.add(grp_diar)
+
+        grp_live = Adw.PreferencesGroup(
+            title="Vista previa de texto en vivo",
+            description="Muestra transcripción provisional mientras grabas usando un modelo ligero en CPU.",
+        )
+        live_row = Adw.ActionRow(title="Activar vista previa en vivo")
+        self._live_switch = Gtk.Switch(active=s.live_preview_enabled, valign=Gtk.Align.CENTER)
+        self._live_switch.connect("notify::active", self._on_live_toggled)
+        live_row.add_suffix(self._live_switch)
+        live_row.set_activatable_widget(self._live_switch)
+        grp_live.add(live_row)
+
+        self._live_model_row = Adw.ComboRow(title="Modelo rápido para vista previa")
+        self._live_model_row.set_model(
+            Gtk.StringList.new([f"{label} — {size}" for _, label, size in LIVE_PREVIEW_MODELS])
+        )
+        lm_idx = next(
+            (i for i, (c, _, _) in enumerate(LIVE_PREVIEW_MODELS) if c == s.live_preview_model),
+            1,
+        )
+        self._live_model_row.set_selected(lm_idx)
+        self._live_model_row.connect("notify::selected", self._on_live_model_changed)
+        grp_live.add(self._live_model_row)
+
+        live_int_row = Adw.ActionRow(
+            title="Intervalo de actualización (segundos)",
+            subtitle="Más alto consume menos CPU durante la llamada",
+        )
+        live_adj = Gtk.Adjustment(
+            value=s.live_preview_interval_sec,
+            lower=3,
+            upper=15,
+            step_increment=1,
+            page_increment=2,
+        )
+        self._live_int_spin = Gtk.SpinButton(adjustment=live_adj, valign=Gtk.Align.CENTER)
+        self._live_int_spin.connect("value-changed", self._on_live_int_changed)
+        live_int_row.add_suffix(self._live_int_spin)
+        grp_live.add(live_int_row)
+        page.add(grp_live)
+
         self.add(page)
 
     def _build_app_page(self) -> None:
@@ -321,6 +396,36 @@ class PreferencesWindow(Adw.PreferencesWindow):
         mic_lbl = self._mic_lbl_entry.get_text().strip() or "Tú"
         sys_lbl = self._sys_lbl_entry.get_text().strip() or "Reunión"
         self._config.update(speaker_mic_label=mic_lbl, speaker_system_label=sys_lbl)
+
+    def _on_diar_toggled(self, sw: Gtk.Switch, _pspec) -> None:
+        if not self._loading:
+            self._config.update(diarization_enabled=sw.get_active())
+            self._emit_changed()
+
+    def _on_diar_count_changed(self, row: Adw.ComboRow, _pspec) -> None:
+        if self._loading:
+            return
+        idx = row.get_selected()
+        if 0 <= idx < len(DIARIZATION_SPEAKER_COUNTS):
+            self._config.update(diarization_num_speakers=DIARIZATION_SPEAKER_COUNTS[idx][0])
+            self._emit_changed()
+
+    def _on_live_toggled(self, sw: Gtk.Switch, _pspec) -> None:
+        if not self._loading:
+            self._config.update(live_preview_enabled=sw.get_active())
+            self._emit_changed()
+
+    def _on_live_model_changed(self, row: Adw.ComboRow, _pspec) -> None:
+        if self._loading:
+            return
+        idx = row.get_selected()
+        if 0 <= idx < len(LIVE_PREVIEW_MODELS):
+            self._config.update(live_preview_model=LIVE_PREVIEW_MODELS[idx][0])
+            self._emit_changed()
+
+    def _on_live_int_changed(self, spin: Gtk.SpinButton) -> None:
+        if not self._loading:
+            self._config.update(live_preview_interval_sec=int(spin.get_value()))
 
     def _on_notif_toggled(self, sw: Gtk.Switch, _pspec) -> None:
         if not self._loading:

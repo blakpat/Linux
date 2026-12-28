@@ -300,6 +300,60 @@ class MeetingStore:
                         if p.is_file() and self.media_root in p.parents:
                             p.unlink(missing_ok=True)
 
+    def rename_speaker(self, meeting_id: int, old_name: str, new_name: str) -> MeetingRecord | None:
+        """Rename a speaker across all segments of a meeting and sync plain text."""
+        rec = self.get(meeting_id)
+        if rec is None:
+            return None
+        clean_new = new_name.strip()
+        if not clean_new or clean_new == old_name:
+            return rec
+        from meetnote.exporter import segments_to_plain_text
+
+        updated_segs = [
+            TranscriptSegment(
+                start=s.start,
+                end=s.end,
+                text=s.text,
+                speaker=(clean_new if s.speaker == old_name else s.speaker),
+            )
+            for s in rec.segments
+        ]
+        return self.update(
+            meeting_id,
+            segments=updated_segs,
+            transcript_text=segments_to_plain_text(updated_segs),
+        )
+
+    def update_segment_speaker(
+        self,
+        meeting_id: int,
+        segment_index: int,
+        new_speaker: str,
+    ) -> MeetingRecord | None:
+        """Update speaker attribution for a single segment and sync plain text."""
+        rec = self.get(meeting_id)
+        if rec is None or not (0 <= segment_index < len(rec.segments)):
+            return rec
+        clean_new = new_speaker.strip()
+        if not clean_new:
+            return rec
+        from meetnote.exporter import segments_to_plain_text
+
+        updated_segs = list(rec.segments)
+        target = updated_segs[segment_index]
+        updated_segs[segment_index] = TranscriptSegment(
+            start=target.start,
+            end=target.end,
+            text=target.text,
+            speaker=clean_new,
+        )
+        return self.update(
+            meeting_id,
+            segments=updated_segs,
+            transcript_text=segments_to_plain_text(updated_segs),
+        )
+
     def close(self) -> None:
         with self._lock:
             self._conn.close()

@@ -136,8 +136,15 @@
   background-color: alpha(@window_fg_color, 0.07);
 }
 
+.speaker-btn {
+  padding: 0;
+  min-height: 0;
+  min-width: 0;
+}
+
 .speaker-pill {
   padding: 2px 9px;
+  min-height: 22px;
   border-radius: 999px;
   font-size: 0.75rem;
   font-weight: 700;
@@ -151,6 +158,49 @@
 .speaker-system {
   background-color: alpha(#26a269, 0.20);
   color: mix(#26a269, @window_fg_color, 0.20);
+}
+
+.speaker-p1 {
+  background-color: alpha(#26a269, 0.20);
+  color: mix(#26a269, @window_fg_color, 0.20);
+}
+
+.speaker-p2 {
+  background-color: alpha(#9141ac, 0.18);
+  color: mix(#9141ac, @window_fg_color, 0.22);
+}
+
+.speaker-p3 {
+  background-color: alpha(#e66100, 0.18);
+  color: mix(#e66100, @window_fg_color, 0.22);
+}
+
+.speaker-p4 {
+  background-color: alpha(#c01c28, 0.16);
+  color: mix(#c01c28, @window_fg_color, 0.24);
+}
+
+.speaker-p5 {
+  background-color: alpha(#008b8b, 0.18);
+  color: mix(#008b8b, @window_fg_color, 0.22);
+}
+
+.live-preview-scroll {
+  background-color: alpha(@window_fg_color, 0.03);
+  border: 1px solid alpha(@borders, 0.75);
+  border-radius: 10px;
+  padding: 6px;
+}
+
+.live-preview-line {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background-color: @view_bg_color;
+}
+
+.live-preview-status {
+  font-size: 0.78rem;
+  color: alpha(@window_fg_color, 0.62);
 }
 
 .editor-card {

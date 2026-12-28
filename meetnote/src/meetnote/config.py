@@ -27,6 +27,10 @@ def recordings_dir() -> Path:
     return data_dir() / "recordings"
 
 
+def models_dir() -> Path:
+    return data_dir() / "models"
+
+
 def db_path() -> Path:
     return data_dir() / "meetings.db"
 
@@ -47,6 +51,16 @@ class Settings:
     speaker_mic_label: str = DEFAULT_SPEAKER_MIC
     speaker_system_label: str = DEFAULT_SPEAKER_SYSTEM
     cpu_threads: int = 0  # 0 = auto
+
+    # Multi-speaker detection (ONNX WeSpeaker embeddings + clustering)
+    diarization_enabled: bool = True
+    diarization_num_speakers: int = 0  # 0 = auto
+    diarization_threshold: float = 0.44  # cosine distance threshold for auto clustering
+
+    # Live transcript preview while recording
+    live_preview_enabled: bool = True
+    live_preview_model: str = "base"
+    live_preview_interval_sec: int = 6
 
     notifications: bool = True
     keep_in_background: bool = False
@@ -90,4 +104,3 @@ class ConfigManager:
             if hasattr(self.settings, key):
                 setattr(self.settings, key, value)
         self.save()
-

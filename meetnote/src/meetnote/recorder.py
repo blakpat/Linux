@@ -217,6 +217,11 @@ class MeetingRecorder:
     def is_paused(self) -> bool:
         return self._paused
 
+    def get_active_raw_tracks(self) -> list[tuple[str, Path]]:
+        """Return active `(role, raw_wav_path)` pairs while recording."""
+        with self._lock:
+            return list(self._temp_paths.items())
+
     @property
     def elapsed_sec(self) -> float:
         with self._lock:

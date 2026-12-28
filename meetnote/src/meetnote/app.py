@@ -21,6 +21,7 @@ from meetnote import APP_ID, APP_NAME, VERSION
 from meetnote.audio_devices import list_audio_devices, resolve_device
 from meetnote.config import ConfigManager
 from meetnote.exporter import build_summary_prompt, format_timestamp, write_export
+from meetnote.live_preview import LivePreviewLine, LivePreviewWorker
 from meetnote.notify import copy_to_clipboard, send_notification
 from meetnote.player import AudioPlayer
 from meetnote.recorder import MeetingRecorder
@@ -52,6 +53,10 @@ class MeetNoteApplication(Adw.Application):
         self.config_manager = ConfigManager()
         self.store = MeetingStore()
         self.transcriber = WhisperTranscriber()
+        self.live_preview = LivePreviewWorker(
+            on_line=self._on_live_preview_line,
+            on_status=self._on_live_preview_status,
+        )
         self.recorder = MeetingRecorder(
             on_levels=self._on_recorder_levels,
             on_error=self._on_recorder_error,
@@ -174,9 +179,12 @@ class MeetNoteApplication(Adw.Application):
                 on_pause_toggle=self._toggle_pause,
                 on_stop_recording=self._stop_recording,
                 on_add_live_marker=self._add_live_marker,
+                on_live_preview_toggled=self._on_live_preview_toggled,
                 on_import_file=self._import_audio_file,
                 on_transcribe_requested=self._start_transcription,
                 on_cancel_transcription=self._cancel_transcription,
+                on_rename_speaker=self._rename_speaker,
+                on_reassign_segment_speaker=self._reassign_segment_speaker,
                 on_copy_text=self._copy_text,
                 on_export_requested=self._export_meeting,
                 on_open_folder=self._open_meeting_folder,
@@ -241,17 +249,58 @@ class MeetNoteApplication(Adw.Application):
         win.update_recording_timer(0.0)
         if self._timer_id is None:
             self._timer_id = GLib.timeout_add(250, self._tick_recording_timer)
+        if s.live_preview_enabled:
+            self._start_live_preview()
         if s.notifications:
             send_notification("MeetNote grabando", f"Iniciada grabación: {default_title}")
+
+    def _start_live_preview(self) -> None:
+        if not self.recorder.is_recording:
+            return
+        s = self.config_manager.settings
+        tracks = self.recorder.get_active_raw_tracks()
+        if not tracks:
+            return
+        self.live_preview.start(
+            tracks,
+            model_name=s.live_preview_model,
+            language=s.language,
+            interval_sec=s.live_preview_interval_sec,
+            speaker_mic_label=s.speaker_mic_label,
+            speaker_system_label=s.speaker_system_label,
+            elapsed_getter=lambda: self.recorder.elapsed_sec,
+        )
+
+    def _on_live_preview_toggled(self, enabled: bool) -> None:
+        self.config_manager.update(live_preview_enabled=enabled)
+        if not self.recorder.is_recording:
+            return
+        if enabled:
+            self._start_live_preview()
+            self.live_preview.set_paused(self.recorder.is_paused)
+        else:
+            self.live_preview.stop()
+            if self.window:
+                self.window.set_live_preview_status("Desactivada")
+
+    def _on_live_preview_line(self, line: LivePreviewLine) -> None:
+        if self.window:
+            GLib.idle_add(self.window.append_live_preview_line, line)
+
+    def _on_live_preview_status(self, message: str) -> None:
+        if self.window:
+            GLib.idle_add(self.window.set_live_preview_status, message)
 
     def _toggle_pause(self) -> None:
         if not self.recorder.is_recording or not self.window:
             return
         if self.recorder.is_paused:
             self.recorder.resume()
+            self.live_preview.set_paused(False)
             self.window.set_recording_state(True, paused=False, capture_mode=self.config_manager.settings.capture_mode)
         else:
             self.recorder.pause()
+            self.live_preview.set_paused(True)
             self.window.set_recording_state(True, paused=True, capture_mode=self.config_manager.settings.capture_mode)
 
     def _add_live_marker(self, text: str) -> None:
@@ -283,6 +332,7 @@ class MeetNoteApplication(Adw.Application):
             GLib.source_remove(self._timer_id)
             self._timer_id = None
 
+        self.live_preview.stop()
         win = self._ensure_window()
         win.set_recording_state(False)
         win.show_toast("Guardando audio de la reunión…")
@@ -395,6 +445,9 @@ class MeetNoteApplication(Adw.Application):
                     separate_speakers=s.separate_speakers,
                     speaker_mic_label=s.speaker_mic_label,
                     speaker_system_label=s.speaker_system_label,
+                    diarization_enabled=s.diarization_enabled,
+                    diarization_num_speakers=s.diarization_num_speakers,
+                    diarization_threshold=s.diarization_threshold,
                     cpu_threads=s.cpu_threads,
                     cancel_event=cancel_event,
                     on_progress=lambda frac, msg: GLib.idle_add(
@@ -460,6 +513,18 @@ class MeetNoteApplication(Adw.Application):
         ev = self._cancel_events.get(meeting_id)
         if ev:
             ev.set()
+
+    def _rename_speaker(self, meeting_id: int, old_name: str, new_name: str) -> None:
+        updated = self.store.rename_speaker(meeting_id, old_name, new_name)
+        if updated and self.window:
+            self.window.reload_meetings(select_id=meeting_id)
+            self.window.show_toast(f"«{old_name}» renombrado a «{new_name}»")
+
+    def _reassign_segment_speaker(self, meeting_id: int, segment_index: int, new_speaker: str) -> None:
+        updated = self.store.update_segment_speaker(meeting_id, segment_index, new_speaker)
+        if updated and self.window:
+            self.window.reload_meetings(select_id=meeting_id)
+            self.window.show_toast(f"Fragmento asignado a «{new_speaker}»")
 
     # ── Export, Clipboard, Dialogs ───────────────────────────────────────────
 
@@ -537,6 +602,7 @@ class MeetNoteApplication(Adw.Application):
     def _quit_app(self) -> None:
         for ev in list(self._cancel_events.values()):
             ev.set()
+        self.live_preview.stop()
         self.player.stop()
         if self.recorder.is_recording and self._active_meeting_id is not None:
             try:

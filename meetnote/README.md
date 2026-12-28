@@ -38,7 +38,8 @@
 
 - **Grabación Dual-Track nativa (PipeWire / PulseAudio vía GStreamer)**:
   - Captura simultánea de **Micrófono + Audio del sistema**, **Solo micrófono** o **Solo audio del sistema**.
-  - Separación automática de hablantes (**Tú** vs. **Reunión**) sin modelos pesados de diarización ni tokens externos.
+  - Separación automática de hablantes (**Tú** vs. **Reunión**) + **detección de múltiples personas (diarización ONNX con WeSpeaker ~25 MB, 100% offline y sin tokens)**: etiqueta `Participante 1`, `Participante 2`… con colores distintos y permite renombrar hablantes en toda la reunión o reasignar fragmentos con un clic.
+  - **Previsualización de texto en vivo** mientras grabas (con interruptor en pantalla y modelo rápido `tiny`/`base` para mantener baja la CPU).
   - Medidores de nivel de audio en vivo (VU meters), temporizador tabular y **Pausar / Reanudar**.
   - Escritura segura en disco durante la grabación (compresión final a **FLAC**, **OGG Opus** o **WAV**).
 - **Marcadores rápidos durante la llamada (`Ctrl+M`)**: Añade notas con marca de tiempo mientras hablas para saltar luego al momento exacto del audio.
