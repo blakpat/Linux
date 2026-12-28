@@ -203,3 +203,4 @@ class LivePreviewWorker:
         )
         self._loaded_model_name = model_name
         return self._model
+

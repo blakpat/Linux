@@ -365,3 +365,4 @@ class SpeakerDiarizer:
             TranscriptSegment(s.start, s.end, s.text, names[i])
             for i, s in enumerate(segments)
         ]
+
