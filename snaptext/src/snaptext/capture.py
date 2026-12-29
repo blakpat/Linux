@@ -1,9 +1,15 @@
-"""Wayland-native screen capture via org.freedesktop.portal.Screenshot."""
+"""Screen capture backend: prefers direct area tools (gnome-screenshot) with XDG Portal fallback."""
 
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
 import uuid
 from collections.abc import Callable
+from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from gi.repository import Gio, GLib
@@ -15,13 +21,86 @@ PORTAL_REQUEST_IFACE = "org.freedesktop.portal.Request"
 
 
 class ScreenshotPortal:
-    """Invokes the XDG Desktop Screenshot Portal without signal race conditions."""
+    """Captures screen area/window/fullscreen directly via gnome-screenshot when available,
+    falling back to org.freedesktop.portal.Screenshot (Wayland & sandboxed desktops).
+    """
 
     def __init__(self) -> None:
         self._bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         self._active_subscriptions: set[int] = set()
 
     def capture(
+        self,
+        *,
+        on_success: Callable[[str], None],
+        on_cancel: Callable[[], None] | None = None,
+        on_error: Callable[[str], None] | None = None,
+        interactive: bool = True,
+        mode: str = "area",
+        parent_window: str = "",
+    ) -> None:
+        gnome_shot = shutil.which("gnome-screenshot")
+        if gnome_shot and mode in ("area", "window", "fullscreen"):
+            self._capture_with_gnome_screenshot(
+                gnome_shot,
+                mode=mode,
+                on_success=on_success,
+                on_cancel=on_cancel,
+                on_error=on_error,
+            )
+            return
+
+        portal_interactive = (mode != "fullscreen") if mode != "portal" else True
+        self._capture_via_portal(
+            on_success=on_success,
+            on_cancel=on_cancel,
+            on_error=on_error,
+            interactive=(portal_interactive and interactive),
+            parent_window=parent_window,
+        )
+
+    def _capture_with_gnome_screenshot(
+        self,
+        binary: str,
+        *,
+        mode: str,
+        on_success: Callable[[str], None],
+        on_cancel: Callable[[], None] | None,
+        on_error: Callable[[str], None] | None,
+    ) -> None:
+        fd, tmp_path = tempfile.mkstemp(prefix="snaptext_shot_", suffix=".png")
+        os.close(fd)
+        Path(tmp_path).unlink(missing_ok=True)
+
+        cmd = [binary, "-f", tmp_path]
+        if mode == "area":
+            cmd.append("-a")
+        elif mode == "window":
+            cmd.append("-w")
+
+        def _worker() -> None:
+            try:
+                proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+                out = Path(tmp_path)
+                if proc.returncode == 0 and out.is_file() and out.stat().st_size > 0:
+                    GLib.idle_add(lambda: (on_success(tmp_path), False)[1])
+                elif not out.is_file() or out.stat().st_size == 0:
+                    out.unlink(missing_ok=True)
+                    if on_cancel:
+                        GLib.idle_add(lambda: (on_cancel(), False)[1])
+                else:
+                    out.unlink(missing_ok=True)
+                    msg = (proc.stderr or "No se pudo capturar la pantalla.").strip()
+                    if on_error:
+                        GLib.idle_add(lambda m=msg: (on_error(m), False)[1])
+            except Exception as exc:
+                Path(tmp_path).unlink(missing_ok=True)
+                if on_error:
+                    GLib.idle_add(lambda e=exc: (on_error(f"Error al capturar: {e}"), False)[1])
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _capture_via_portal(
         self,
         *,
         on_success: Callable[[str], None],

@@ -226,12 +226,15 @@ class SnapTextApplication(Adw.Application):
             win.set_visible(False)
 
         def _start_portal() -> bool:
+            cfg = self.config_manager.config
+
             def _on_success(image_path: str) -> None:
                 self.watcher.mark_seen(image_path)
+                is_temp = image_path.startswith(tempfile.gettempdir())
                 self.process_image_file(
                     image_path,
                     source="portal",
-                    cleanup_temp=False,
+                    cleanup_temp=is_temp,
                     from_capture=True,
                 )
 
@@ -249,6 +252,7 @@ class SnapTextApplication(Adw.Application):
                 on_cancel=_on_cancel,
                 on_error=_on_error,
                 interactive=True,
+                mode=cfg.capture_mode,
                 parent_window="",
             )
             return False

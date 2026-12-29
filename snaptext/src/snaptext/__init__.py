@@ -18,3 +18,10 @@ OCR_LANGUAGES = [
     ("en", "Solo Inglés (rápido)"),
     ("ch", "Chino / Inglés"),
 ]
+
+CAPTURE_MODES = [
+    ("area", "Seleccionar área (directo)"),
+    ("window", "Ventana activa"),
+    ("fullscreen", "Pantalla completa"),
+    ("portal", "Preguntar cada vez (diálogo del sistema)"),
+]

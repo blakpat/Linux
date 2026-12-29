@@ -7,7 +7,7 @@ from pathlib import Path
 
 from gi.repository import Adw, Gio, GLib, Gtk
 
-from snaptext import OCR_LANGUAGES, shortcuts
+from snaptext import CAPTURE_MODES, OCR_LANGUAGES, shortcuts
 from snaptext.config import ConfigManager
 from snaptext.ui.compat import PreferencesDialog as PreferencesDialogShim
 from snaptext.ui.compat import SwitchRow, select_folder_dialog
@@ -61,6 +61,18 @@ class PreferencesDialog(PreferencesDialogShim):
         show_row.set_active(cfg.show_window_after_capture)
         show_row.connect("notify::active", self._bind_switch("show_window_after_capture"))
         shortcut_group.add(show_row)
+
+        mode_row = Adw.ComboRow()
+        mode_row.set_title("Modo de captura")
+        mode_row.set_subtitle("Elige selección directa o mostrar el diálogo de opciones del sistema.")
+        mode_row.set_model(Gtk.StringList.new([label for _, label in CAPTURE_MODES]))
+        mode_idx = next(
+            (idx for idx, (code, _) in enumerate(CAPTURE_MODES) if code == cfg.capture_mode),
+            0,
+        )
+        mode_row.set_selected(mode_idx)
+        mode_row.connect("notify::selected", self._on_capture_mode_selected)
+        shortcut_group.add(mode_row)
 
         bg_row = SwitchRow()
         bg_row.set_title("Mantener en segundo plano al cerrar")
@@ -163,6 +175,13 @@ class PreferencesDialog(PreferencesDialogShim):
         if 0 <= idx < len(OCR_LANGUAGES):
             code = OCR_LANGUAGES[idx][0]
             self._cfg_mgr.update(ocr_language=code)
+            self._on_config_changed()
+
+    def _on_capture_mode_selected(self, row: Adw.ComboRow, _pspec) -> None:
+        idx = row.get_selected()
+        if 0 <= idx < len(CAPTURE_MODES):
+            code = CAPTURE_MODES[idx][0]
+            self._cfg_mgr.update(capture_mode=code)
             self._on_config_changed()
 
     def _on_pick_folder(self, _button: Gtk.Button) -> None:
