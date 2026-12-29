@@ -77,6 +77,8 @@ The installer will:
 
 > **First OCR run**: RapidOCR downloads the lightweight ONNX recognition model (~7.5 MB for Latin/Spanish) once and caches it locally for offline use.
 
+> **Compatibility**: SnapText runs both on modern GNOME stacks (libadwaita ≥ 1.4, GTK ≥ 4.10, Python ≥ 3.11) and on older stacks such as Pop!_OS 22.04 / Ubuntu 22.04 (libadwaita 1.1, GTK 4.6, Python ≥ 3.10) through shims in `src/snaptext/ui/compat.py`. Where the modern widget API is absent, the UI automatically falls back to compatible widgets (e.g. `Gtk.FileChooserDialog`, `Gtk.Box` split view). Newer GNOME versions keep the native widgets.
+
 ### Uninstall
 
 ```bash
