@@ -7,9 +7,10 @@ from collections.abc import Callable
 from gi.repository import Adw, Gdk, Gtk
 
 from snaptext import shortcuts
+from snaptext.ui.compat import DialogShim, InfoBanner, ToolbarShim
 
 
-class ShortcutDialog(Adw.Dialog):
+class ShortcutDialog(DialogShim):
     """Lets the user record, choose a preset, or clear the GNOME global shortcut."""
 
     def __init__(
@@ -31,8 +32,9 @@ class ShortcutDialog(Adw.Dialog):
         self._refresh_state()
 
     def _build_ui(self) -> None:
-        toolbar = Adw.ToolbarView()
+        toolbar = ToolbarShim()
         header = Adw.HeaderBar()
+        header.set_title("Atajo global de captura")
         toolbar.add_top_bar(header)
 
         scrolled = Gtk.ScrolledWindow()
@@ -121,8 +123,7 @@ class ShortcutDialog(Adw.Dialog):
         root.append(presets_group)
 
         if not self._supported:
-            warn = Adw.Banner(title="Atajos globales de GNOME no disponibles en esta sesión.")
-            warn.set_revealed(True)
+            warn = InfoBanner("Atajos globales de GNOME no disponibles en esta sesión.")
             root.append(warn)
         else:
             note = Gtk.Label(
@@ -141,7 +142,6 @@ class ShortcutDialog(Adw.Dialog):
 
     def _setup_key_controller(self) -> None:
         controller = Gtk.EventControllerKey()
-        controller.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         controller.connect("key-pressed", self._on_key_pressed)
         self.add_controller(controller)
 
