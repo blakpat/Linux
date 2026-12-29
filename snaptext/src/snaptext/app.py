@@ -7,6 +7,16 @@ import tempfile
 import threading
 from pathlib import Path
 
+# RapidOCR's ONNX models must be initialized BEFORE GTK is imported in this
+# process. Loading GTK first corrupts the recognition model (empty output).
+# Warm the engine for the user's configured language here; the app reuses
+# this same engine instance later via the OcrEngine cache.
+from snaptext.config import ConfigManager as _ConfigManager
+from snaptext.ocr import OcrEngine as _OcrEngine
+
+_APP_OCR = _OcrEngine()
+_APP_OCR._get_engine(_ConfigManager().load().ocr_language)
+
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -23,7 +33,6 @@ from snaptext.clipboard_notify import (
     shutdown_clipboard_helper,
 )
 from snaptext.config import ConfigManager
-from snaptext.ocr import OcrEngine
 from snaptext.storage import HistoryStore
 from snaptext.ui.main_window import MainWindow
 from snaptext.ui.preferences_dialog import PreferencesDialog
@@ -45,7 +54,7 @@ class SnapTextApplication(Adw.Application):
 
         self.config_manager = ConfigManager()
         self.store = HistoryStore()
-        self.ocr_engine = OcrEngine()
+        self.ocr_engine = _APP_OCR
         self.portal = ScreenshotPortal()
         self.watcher = ScreenshotWatcher(self._on_watcher_image)
         self.window: MainWindow | None = None
