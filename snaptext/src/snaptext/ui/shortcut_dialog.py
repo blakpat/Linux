@@ -7,7 +7,7 @@ from collections.abc import Callable
 from gi.repository import Adw, Gdk, Gtk
 
 from snaptext import shortcuts
-from snaptext.ui.compat import DialogShim, InfoBanner, ToolbarShim
+from snaptext.ui.compat import DialogShim, InfoBanner
 
 
 class ShortcutDialog(DialogShim):
@@ -32,15 +32,16 @@ class ShortcutDialog(DialogShim):
         self._refresh_state()
 
     def _build_ui(self) -> None:
-        toolbar = ToolbarShim()
         header = Adw.HeaderBar()
-        if hasattr(header, "set_title_widget"):
-            title_label = Gtk.Label(label="Atajo global de captura")
-            title_label.add_css_class("heading")
-            header.set_title_widget(title_label)
-        toolbar.add_top_bar(header)
+        header.set_show_end_title_buttons(True)
+        header.set_title_widget(Adw.WindowTitle.new("Atajo global de captura", ""))
+        close_btn = Gtk.Button(label="Cerrar")
+        close_btn.connect("clicked", lambda *_: self.close())
+        header.pack_start(close_btn)
+        self.set_titlebar(header)
 
         scrolled = Gtk.ScrolledWindow()
+        scrolled.set_vexpand(True)
         scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
 
         clamp = Adw.Clamp()
@@ -140,8 +141,7 @@ class ShortcutDialog(DialogShim):
 
         clamp.set_child(root)
         scrolled.set_child(clamp)
-        toolbar.set_content(scrolled)
-        self.set_child(toolbar)
+        self.set_child(scrolled)
 
     def _setup_key_controller(self) -> None:
         controller = Gtk.EventControllerKey()

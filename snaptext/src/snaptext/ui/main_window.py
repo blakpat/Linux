@@ -136,6 +136,8 @@ class MainWindow(Adw.ApplicationWindow):
         sidebar_toolbar.add_css_class("sidebar-pane")
 
         header = Adw.HeaderBar()
+        header.set_show_start_title_buttons(False)
+        header.set_show_end_title_buttons(False)
         header.set_title_widget(Adw.WindowTitle.new("Historial", ""))
         sidebar_toolbar.add_top_bar(header)
 

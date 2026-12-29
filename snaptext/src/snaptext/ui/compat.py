@@ -136,9 +136,18 @@ class DialogShim(Gtk.Window):
         if parent is not None:
             self.set_transient_for(parent)
             self.set_modal(True)
+        key_ctrl = Gtk.EventControllerKey()
+        key_ctrl.connect('key-pressed', self._on_dialog_key_pressed)
+        self.add_controller(key_ctrl)
         self.show()
         # make sure the recording-capable dialog receives keyboard focus
         GLib.idle_add(self.grab_focus)
+
+    def _on_dialog_key_pressed(self, _controller, keyval, _keycode, _state) -> bool:
+        if keyval == Gdk.Key.Escape:
+            self.close()
+            return True
+        return False
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -146,19 +155,42 @@ class DialogShim(Gtk.Window):
 # ─────────────────────────────────────────────────────────────────────────────
 
 class PreferencesDialog(Gtk.Window):
-    """Window hosting a preferences page/group tree."""
+    """Window hosting a preferences page/group tree with a native close header bar."""
 
-    def __init__(self, title: str = 'Preferencias', width: int = 520, height: int = 600) -> None:
+    def __init__(self, title: str = 'Preferencias', width: int = 560, height: int = 620) -> None:
         self._close_callbacks: list = []
         super().__init__()
         self.set_modal(True)
-        self.set_resizable(False)
+        self.set_resizable(True)
         self.set_title(title)
         self.set_default_size(width, height)
+
+        header = Adw.HeaderBar()
+        header.set_show_end_title_buttons(True)
+        header.set_title_widget(Adw.WindowTitle.new(title, ''))
+        close_btn = Gtk.Button(label='Cerrar')
+        close_btn.connect('clicked', lambda *_: self.close())
+        header.pack_start(close_btn)
+        self.set_titlebar(header)
+
+        key_ctrl = Gtk.EventControllerKey()
+        key_ctrl.connect('key-pressed', self._on_key_pressed)
+        self.add_controller(key_ctrl)
+
         self.connect('close-request', self._on_close_request)
 
     def add(self, page) -> None:
-        self.set_child(page)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_vexpand(True)
+        scroller.set_child(page)
+        self.set_child(scroller)
+
+    def _on_key_pressed(self, _controller, keyval, _keycode, _state) -> bool:
+        if keyval == Gdk.Key.Escape:
+            self.close()
+            return True
+        return False
 
     def present(self, parent=None) -> None:
         if parent is not None:
@@ -341,8 +373,17 @@ class AboutDialog(Gtk.Window):
         self.set_modal(True)
         self.set_resizable(False)
         self.set_title('Acerca de SnapText')
-        self.set_default_size(440, 340)
+        self.set_default_size(440, 360)
         self._website_url = ''
+
+        header = Adw.HeaderBar()
+        header.set_show_end_title_buttons(True)
+        header.set_title_widget(Adw.WindowTitle.new('Acerca de SnapText', ''))
+        self.set_titlebar(header)
+
+        key_ctrl = Gtk.EventControllerKey()
+        key_ctrl.connect('key-pressed', lambda _c, kv, _kc, _st: (self.close(), True)[1] if kv == Gdk.Key.Escape else False)
+        self.add_controller(key_ctrl)
 
         col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         col.set_halign(Gtk.Align.CENTER)
