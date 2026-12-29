@@ -79,6 +79,13 @@ class SnapTextApplication(Adw.Application):
 
     def do_startup(self) -> None:
         Adw.Application.do_startup(self)
+        # GTK calls setlocale(LC_ALL, ""), switching LC_NUMERIC to comma locales (e.g. es_ES.UTF-8),
+        # which breaks RapidOCR / OpenCV numeric parsing and causes empty OCR results.
+        import locale
+        try:
+            locale.setlocale(locale.LC_NUMERIC, "C")
+        except locale.Error:
+            pass
         self._load_css()
         self._register_app_actions()
         self._sync_watcher()

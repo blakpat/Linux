@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import locale
 import re
 import statistics
 import threading
@@ -279,6 +280,11 @@ class OcrEngine:
             if cached is not None:
                 return cached
 
+            try:
+                locale.setlocale(locale.LC_NUMERIC, "C")
+            except locale.Error:
+                pass
+
             from rapidocr import RapidOCR
 
             last_err: Exception | None = None
@@ -306,6 +312,10 @@ class OcrEngine:
         engine = self._get_engine(language)
 
         with self._lock:
+            try:
+                locale.setlocale(locale.LC_NUMERIC, "C")
+            except locale.Error:
+                pass
             result = engine(image_array)
 
         txts = getattr(result, "txts", None) or ()
