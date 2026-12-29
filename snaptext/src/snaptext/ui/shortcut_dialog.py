@@ -34,7 +34,10 @@ class ShortcutDialog(DialogShim):
     def _build_ui(self) -> None:
         toolbar = ToolbarShim()
         header = Adw.HeaderBar()
-        header.set_title("Atajo global de captura")
+        if hasattr(header, "set_title_widget"):
+            title_label = Gtk.Label(label="Atajo global de captura")
+            title_label.add_css_class("heading")
+            header.set_title_widget(title_label)
         toolbar.add_top_bar(header)
 
         scrolled = Gtk.ScrolledWindow()

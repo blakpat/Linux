@@ -44,9 +44,14 @@ class ToolbarShim(Gtk.Box):
 class SimpleSplitView(Gtk.Box):
     """Simple sidebar + content split with a show/hide toggle."""
 
+    show_sidebar = GObject.Property(
+        type=bool,
+        default=True,
+        flags=GObject.ParamFlags.READABLE | GObject.ParamFlags.WRITABLE,
+    )
+
     def __init__(self, sidebar_width: int = 280) -> None:
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-        self._show_sidebar = True
         self._sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self._sidebar.set_size_request(sidebar_width, -1)
         self._sidebar.set_vexpand(True)
@@ -56,54 +61,51 @@ class SimpleSplitView(Gtk.Box):
         self._content.set_hexpand(True)
         self.append(self._sidebar)
         self.append(self._content)
+        self.connect('notify::show-sidebar', self._apply_visibility)
 
     # API used by main_window.py
     def set_sidebar(self, widget) -> None:
-        old = self._sidebar.get_first_child()
-        if old is not None:
-            old.unparent()
-        self._sidebar.append(widget)
+        self._replace_child(self._sidebar, widget)
 
     def set_content(self, widget) -> None:
-        old = self._content.get_first_child()
+        self._replace_child(self._content, widget)
+
+    def _replace_child(self, box, widget) -> None:
+        old = box.get_first_child()
         if old is not None:
             old.unparent()
-        self._content.append(widget)
+        box.append(widget)
 
     def get_sidebar(self):
-        return self._sidebar.get_child()
+        return self._sidebar.get_first_child()
 
     def get_content(self):
-        return self._content.get_child()
+        return self._content.get_first_child()
 
     def set_min_sidebar_width(self, value: int) -> None:
         self._sidebar.set_size_request(value, -1)
 
     def set_max_sidebar_width(self, value: int) -> None:
-        # no upper bound on this shim (sidebar width is fixed); kept for API compat
-        self._sidebar.set_max_size_requests(value, -1)
+        # Gtk.Box has no max-size-request API; keep as no-op for compatibility.
+        _ = value
 
     def set_sidebar_width_fraction(self, fraction: float) -> None:
-        # fixed width; kept for API compat
-        pass
+        pass  # fixed width; kept for API compat
 
     def set_collapsed(self, collapsed: bool) -> None:
-        self.set_show_sidebar(not collapsed)
+        self.show_sidebar = not collapsed
 
     def get_collapsed(self) -> bool:
-        return not self.get_show_sidebar()
-
-    def get_show_sidebar(self) -> bool:
-        return self._show_sidebar
+        return not self.show_sidebar
 
     def set_show_sidebar(self, value: bool) -> None:
-        value = bool(value)
-        if value != self._show_sidebar:
-            self._show_sidebar = value
-            self._sidebar.set_visible(value)
-            self.notify('show-sidebar')
-        else:
-            self._sidebar.set_visible(value)
+        self.show_sidebar = bool(value)
+
+    def get_show_sidebar(self) -> bool:
+        return self.show_sidebar
+
+    def _apply_visibility(self, *_args) -> None:
+        self._sidebar.set_visible(self.show_sidebar)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -134,7 +136,7 @@ class DialogShim(Gtk.Window):
         if parent is not None:
             self.set_transient_for(parent)
             self.set_modal(True)
-        self.present()
+        self.show()
         # make sure the recording-capable dialog receives keyboard focus
         GLib.idle_add(self.grab_focus)
 
@@ -187,6 +189,12 @@ class PreferencesDialog(Gtk.Window):
 class SwitchRow(Adw.ActionRow):
     """Action row with a toggle switch suffix."""
 
+    active = GObject.Property(
+        type=bool,
+        default=False,
+        flags=GObject.ParamFlags.READABLE | GObject.ParamFlags.WRITABLE,
+    )
+
     def __init__(self, title: str = '', subtitle: str = '') -> None:
         super().__init__()
         self._switch = Gtk.Switch()
@@ -204,21 +212,21 @@ class SwitchRow(Adw.ActionRow):
         if self._applying:
             return
         # user toggled the switch -> emit notify::active on the row itself
-        self.notify('active')
+        self.active = bool(self._switch.get_active())
 
     def get_active(self) -> bool:
-        return self._switch.get_active()
+        return bool(self.active)
 
     def set_active(self, value: bool) -> None:
         value = bool(value)
-        if self._switch.get_active() == value:
+        if bool(self._switch.get_active()) == value and bool(self.active) == value:
             return
         self._applying = True
         try:
             self._switch.set_active(value)
         finally:
             self._applying = False
-        self.notify('active')
+        self.active = value
 
     def set_subtitle_lines(self, lines: int) -> None:
         self._switch.set_valign(Gtk.Align.CENTER)
@@ -395,18 +403,31 @@ class AboutDialog(Gtk.Window):
 
     def _on_website_clicked(self, _button) -> None:
         if self._website_url:
-            Gtk.UriLauncher.new(self._website_url).launch()
+            open_target(self._website_url)
 
     def present(self, parent=None) -> None:
         if parent is not None:
             self.set_transient_for(parent)
             self.set_modal(True)
-        self.present()
+        self.show()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # File dialog helpers (replaces Gtk.FileDialog, GTK ≥ 4.10)
 # ─────────────────────────────────────────────────────────────────────────────
+
+def open_target(target: str) -> None:
+    """Launch a URL or file via xdg-open (compatible with older GTK)."""
+    import subprocess
+    import shutil
+    if shutil.which('xdg-open'):
+        try:
+            subprocess.Popen(['xdg-open', target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        except OSError:
+            pass
+    print(f"Opening {target} (xdg-open unavailable)")
+
 
 def open_image_dialog(parent, on_done) -> None:
     """Open an image file picker. ``on_done`` is called with the chosen path."""
@@ -416,6 +437,8 @@ def open_image_dialog(parent, on_done) -> None:
         action=Gtk.FileChooserAction.OPEN,
         transient_for=parent,
     )
+    dialog.add_button('Cancelar', Gtk.ResponseType.CANCEL)
+    dialog.add_button('Abrir', Gtk.ResponseType.ACCEPT)
     filter = Gtk.FileFilter()
     filter.set_name('Imágenes')
     for mime in ('image/png', 'image/jpeg', 'image/webp', 'image/bmp', 'image/tiff'):
@@ -433,6 +456,8 @@ def save_text_file_dialog(parent, on_done, initial_name: str | None = None) -> N
         action=Gtk.FileChooserAction.SAVE,
         transient_for=parent,
     )
+    dialog.add_button('Cancelar', Gtk.ResponseType.CANCEL)
+    dialog.add_button('Guardar', Gtk.ResponseType.ACCEPT)
     if initial_name is not None:
         # Gtk.FileChooserDialog (GTK 4.6) has no set_initial_name; set current name instead
         try:
@@ -451,6 +476,8 @@ def select_folder_dialog(parent, on_done, current_dir: str | None = None) -> Non
         action=Gtk.FileChooserAction.SELECT_FOLDER,
         transient_for=parent,
     )
+    dialog.add_button('Cancelar', Gtk.ResponseType.CANCEL)
+    dialog.add_button('Seleccionar', Gtk.ResponseType.ACCEPT)
     if current_dir and os.path.isdir(current_dir):
         try:
             dialog.set_current_folder(Gio.File.new_for_path(current_dir))
@@ -464,7 +491,8 @@ def _close_file_dialog(dialog, response_id: Gtk.ResponseType, on_done) -> None:
     path = None
     if response_id == Gtk.ResponseType.ACCEPT:
         try:
-            path = dialog.get_filename()
+            gfile = dialog.get_file()
+            path = gfile.get_path() if gfile is not None else None
         except Exception:
             path = None
     dialog.destroy()
@@ -486,7 +514,7 @@ class InfoBanner(Gtk.Box):
         image.set_pixel_size(18)
         image.add_css_class('dim-label')
         self.append(image)
-        label = Gtk.Label(label=text, wrap=True, xalign=0, justify=Gtk.Justification.START)
+        label = Gtk.Label(label=text, wrap=True, xalign=0, justify=Gtk.Justification.LEFT)
         label.add_css_class('dim-label')
         self.append(label)
 

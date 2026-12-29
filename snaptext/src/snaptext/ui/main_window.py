@@ -18,6 +18,7 @@ from snaptext.ui.compat import (
     ToolbarShim,
     open_image_dialog,
     save_text_file_dialog,
+    open_target,
 )
 from snaptext.ui.shortcut_dialog import ShortcutDialog
 
@@ -887,8 +888,7 @@ class MainWindow(Adw.ApplicationWindow):
         urls = extract_urls(self._get_editor_text())
         if not urls:
             return
-        launcher = Gtk.UriLauncher.new(urls[0])
-        launcher.launch(self, None, None)
+        open_target(urls[0])
 
     def _on_toggle_preview(self, _button: Gtk.Button) -> None:
         self._preview_expanded = not self._preview_expanded
@@ -910,8 +910,7 @@ class MainWindow(Adw.ApplicationWindow):
         if not path.is_file():
             self.show_toast("No se encontró el archivo de imagen.")
             return
-        launcher = Gtk.FileLauncher.new(Gio.File.new_for_path(str(path)))
-        launcher.launch(self, None, None)
+        open_target(str(path))
 
     def _on_pin_toggled(self, button: Gtk.ToggleButton) -> None:
         if self._current_record is None:
@@ -967,7 +966,8 @@ class MainWindow(Adw.ApplicationWindow):
         )
         dialog.add_response("cancel", "Cancelar")
         dialog.add_response("clear", "Limpiar")
-        dialog.set_response_appearance("clear", Adw.ResponseAppearance.DESTRUCTIVE)
+        destructive = getattr(getattr(Adw, "ResponseAppearance", None), "DESTRUCTIVE", "destructive")
+        dialog.set_response_appearance("clear", destructive)
         dialog.set_default_response("cancel")
         dialog.set_close_response("cancel")
 
