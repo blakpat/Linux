@@ -1,5 +1,7 @@
 # 🐧 Linux Automation & Endpoint Management
 
+**[🇺🇸 English](README.md) · [🇪🇸 Español](README.es.md)**
+
 A curated collection of production-ready automation scripts, endpoint integrations, and system administration tools for Linux workstations and servers.
 
 ---

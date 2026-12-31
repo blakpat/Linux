@@ -1,5 +1,7 @@
 # 🖱️ Mouse Jiggler for Linux (Pop!_OS / Ubuntu)
 
+**[🇺🇸 English](README.md) · [🇪🇸 Español](README.es.md)**
+
 [![Linux](https://img.shields.io/badge/Platform-Pop!__OS%20%7C%20Ubuntu%20%7C%20Linux-orange?logo=linux)](https://github.com)
 [![Python](https://img.shields.io/badge/Python-3.8%2B-blue?logo=python)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)

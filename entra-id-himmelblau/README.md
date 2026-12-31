@@ -1,5 +1,7 @@
 # 🌌 Microsoft Entra ID (Azure AD) Integration for Ubuntu with Himmelblau
 
+**[🇺🇸 English](README.md) · [🇪🇸 Español](README.es.md)**
+
 [![Ubuntu](https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04%20%7C%2025.10-orange?logo=ubuntu)](https://ubuntu.com/)
 [![Himmelblau](https://img.shields.io/badge/Himmelblau-v4.0.2-blue)](https://himmelblau-idm.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)

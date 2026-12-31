@@ -1,5 +1,7 @@
 # ⌨️ MiraBox Control
 
+**[🇪🇸 Español](README.md) · [🇺🇸 English](README.en.md)**
+
 [![Linux](https://img.shields.io/badge/Platform-Ubuntu%2024.04%20x86__64-orange?logo=ubuntu&logoColor=white)](https://github.com/blakpat/Linux)
 [![GTK4](https://img.shields.io/badge/UI-GTK4%20%2B%20Libadwaita%201.5-3584e4?logo=gnome&logoColor=white)](https://gnome.org)
 [![Wayland & X11](https://img.shields.io/badge/Session-Wayland%20%7C%20X11-2ec27e)](https://github.com/blakpat/Linux/tree/main/mirabox-control)

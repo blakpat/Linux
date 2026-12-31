@@ -1,5 +1,7 @@
 # 📷 SnapText — Screen Capture OCR for Linux
 
+**[🇺🇸 English](README.md) · [🇪🇸 Español](README.es.md)**
+
 [![Linux](https://img.shields.io/badge/Platform-Ubuntu%20%7C%20GNOME%20Wayland-orange?logo=linux)](https://github.com/blakpat/Linux)
 [![GTK4](https://img.shields.io/badge/UI-GTK4%20%2B%20Libadwaita-blue?logo=gnome)](https://gnome.org)
 [![OCR](https://img.shields.io/badge/OCR-RapidOCR%20Offline-teal)](https://github.com/RapidAI/RapidOCR)

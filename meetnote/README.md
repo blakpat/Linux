@@ -1,5 +1,7 @@
 # 🎙️ MeetNote — Grabadora y Transcriptora de Reuniones Offline para Linux
 
+**[🇪🇸 Español](README.md) · [🇺🇸 English](README.en.md)**
+
 [![Linux](https://img.shields.io/badge/Platform-Ubuntu%20%7C%20Pop!__OS%2022.04%2B-orange?logo=linux)](https://github.com/blakpat/Linux)
 [![GTK4](https://img.shields.io/badge/UI-GTK4%20%2B%20Libadwaita-blue?logo=gnome)](https://gnome.org)
 [![Whisper](https://img.shields.io/badge/ASR-faster--whisper%20Offline-teal)](https://github.com/SYSTRAN/faster-whisper)

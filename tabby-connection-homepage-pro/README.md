@@ -1,5 +1,7 @@
 # ⚡ Tabby Connection Homepage Pro
 
+**[🇺🇸 English](README.md) · [🇪🇸 Español](README.es.md)**
+
 [![Tabby](https://img.shields.io/badge/Tabby%20Plugin-v1.3.0-blue?logo=terminal)](https://tabby.sh)
 [![Linux](https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20Windows-orange?logo=linux)](https://github.com/blakpat/Linux)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-green.svg)](LICENSE)
