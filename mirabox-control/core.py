@@ -40,7 +40,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "MiraBox Control"
 APP_ROOT = Path(__file__).resolve().parent
-APP_VERSION_FALLBACK = "0.6.12"
+APP_VERSION_FALLBACK = "0.6.13"
 GITHUB_REPO = "blakpat/Linux"
 RELEASE_TAG_PREFIX = "mirabox-control-v"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"

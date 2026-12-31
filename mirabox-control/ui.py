@@ -202,6 +202,10 @@ list.navigation-sidebar > row.section-header-row:hover {
     box-shadow: 0 0 0 3px rgba(87, 227, 137, 0.42);
     transform: scale(1.055);
 }
+.tile-btn.dragging {
+    opacity: 0.42;
+    transform: scale(0.95);
+}
 .tile-btn.drop-pop {
     animation: tile-drop-pop 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -715,6 +719,7 @@ class MiraBoxApp:
         self._upload_timer = None
         self._clipboard_key = None
         self._drag_function = None
+        self._drag_source_key = None
         self.win = None
         self.tiles = {}
         self._scene_rows = []
@@ -1157,12 +1162,20 @@ class MiraBoxApp:
             tile.set_tooltip_text(f"Tecla {i}")
             tile.connect("clicked", lambda *_a, n=i: self._select_key(n))
 
-            # Direct drag-and-drop onto any individual physical key
-            drop = Gtk.DropTarget.new(str, Gdk.DragAction.COPY)
-            drop.connect("enter", lambda *_a, btn=tile: btn.add_css_class("drop-hover") or Gdk.DragAction.COPY)
+            # Direct drag-and-drop onto any individual physical key (from library OR another key)
+            drop = Gtk.DropTarget.new(str, Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
+            drop.connect("enter", lambda *_a, n=i, btn=tile: self._handle_tile_drag_enter(n, btn))
             drop.connect("leave", lambda *_a, btn=tile: btn.remove_css_class("drop-hover"))
-            drop.connect("drop", lambda *_a, n=i, btn=tile: self._handle_tile_drop(n, btn))
+            drop.connect("drop", lambda _dt, val, _x, _y, n=i, btn=tile: self._handle_tile_drop(n, btn, val))
             tile.add_controller(drop)
+
+            # Drag source to move/swap this key's content onto another key
+            drag = Gtk.DragSource(actions=Gdk.DragAction.MOVE)
+            drag.connect("prepare", lambda src, _x, _y, n=i: self._on_tile_drag_prepare(src, n))
+            drag.connect("drag-begin", lambda src, _gdrag, n=i, btn=tile: self._on_tile_drag_begin(src, n, btn))
+            drag.connect("drag-end", lambda *_a, btn=tile: self._on_tile_drag_end(btn))
+            drag.connect("drag-cancel", lambda *_a, btn=tile: self._on_tile_drag_end(btn) or False)
+            tile.add_controller(drag)
 
             self.tile_grid.attach(tile, (i - 1) % 5, (i - 1) // 5, 1, 1)
             self.tiles[i] = tile
@@ -1203,9 +1216,81 @@ class MiraBoxApp:
         if tile is not None:
             self._pulse_widget_class(tile, cls, duration_ms=duration_ms)
 
-    def _handle_tile_drop(self, key_num, tile_btn):
+    def _is_key_populated(self, key_num):
+        item = self.keys.get(str(key_num), {})
+        if item.get("kind", "none") != "none":
+            return True
+        if str(item.get("icon", "") or "").strip():
+            return True
+        lbl = str(item.get("label", "") or "").strip()
+        return bool(lbl) and not bool(re.fullmatch(r"(?:tecla|key)\s+\d+", lbl, re.IGNORECASE))
+
+    def _on_tile_drag_prepare(self, _src, key_num):
+        if not self._is_key_populated(key_num):
+            return None
+        self._drag_function = None
+        self._drag_source_key = key_num
+        val = GObject.Value(str, f"mirabox-key:{key_num}")
+        return Gdk.ContentProvider.new_for_value(val)
+
+    def _on_tile_drag_begin(self, src, key_num, tile_btn):
+        tile_btn.add_css_class("dragging")
+        try:
+            paintable = Gtk.WidgetPaintable.new(tile_btn)
+            src.set_icon(paintable, 44, 44)
+        except Exception:
+            pass
+
+    def _on_tile_drag_end(self, tile_btn):
+        tile_btn.remove_css_class("dragging")
+        self._drag_source_key = None
+
+    def _handle_tile_drag_enter(self, key_num, tile_btn):
+        if self._drag_source_key is not None:
+            if self._drag_source_key == key_num:
+                return 0
+            tile_btn.add_css_class("drop-hover")
+            return Gdk.DragAction.MOVE
+        if self._drag_function is not None:
+            tile_btn.add_css_class("drop-hover")
+            return Gdk.DragAction.COPY
+        return 0
+
+    def _handle_tile_drop(self, key_num, tile_btn, value=None):
         tile_btn.remove_css_class("drop-hover")
+        src_key = self._drag_source_key
+        if src_key is None and isinstance(value, str) and value.startswith("mirabox-key:"):
+            try:
+                src_key = int(value.split(":", 1)[1])
+            except ValueError:
+                src_key = None
+        if src_key is not None:
+            self._drag_source_key = None
+            return self._move_or_swap_key(src_key, key_num)
         return self._drop_on_key(key_num)
+
+    def _move_or_swap_key(self, src_key, dst_key):
+        if src_key == dst_key or not (1 <= src_key <= KEYS and 1 <= dst_key <= KEYS):
+            return False
+        src_item = json.loads(json.dumps(self.keys[str(src_key)]))
+        dst_item = json.loads(json.dumps(self.keys[str(dst_key)]))
+        dst_was_populated = self._is_key_populated(dst_key)
+        self.keys[str(dst_key)] = src_item
+        self.keys[str(src_key)] = dst_item if dst_was_populated else core.key_default(src_key)
+        self.selected_key = dst_key
+        core.save_profile(self.data)
+        self._refresh_keys()
+        self._refresh_properties()
+        self._schedule_upload()
+        self._flash_tile(dst_key, "drop-pop", duration_ms=360)
+        if dst_was_populated:
+            self._flash_tile(src_key, "drop-pop", duration_ms=360)
+            msg = f"Teclas {src_key} y {dst_key} intercambiadas"
+        else:
+            msg = f"Tecla {src_key} movida a tecla {dst_key}"
+        self._set_status(msg)
+        self._toast(msg)
+        return True
 
     def _drop_on_key(self, key_num):
         function = self._drag_function
@@ -1478,6 +1563,7 @@ class MiraBoxApp:
             self._category_widgets[group] = (revealer, chev, hdr_btn)
 
     def _on_library_drag(self, group, label, kind, default_value=None, icon_stem=None, sym_icon=None):
+        self._drag_source_key = None
         self._drag_function = (group, label, kind, default_value, icon_stem, sym_icon)
         val = GObject.Value(str, kind)
         return Gdk.ContentProvider.new_for_value(val)
