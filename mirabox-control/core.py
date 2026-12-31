@@ -37,7 +37,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "MiraBox Control"
 APP_ROOT = Path(__file__).resolve().parent
-APP_VERSION_FALLBACK = "0.6.5"
+APP_VERSION_FALLBACK = "0.6.6"
 GITHUB_REPO = "blakpat/Linux"
 RELEASE_TAG_PREFIX = "mirabox-control-v"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
@@ -154,6 +154,45 @@ def is_bundled_icon(icon_path):
         return True
     p = Path(raw)
     return p.parent.name == "icons" and (ASSET_DIR / p.name).is_file()
+
+
+# Predefined ready-to-drop action/command templates grouped by tool/domain.
+# Each entry maps onto an existing action kind so profile.json stays clean.
+# Tuple: (group, label, kind, default_value, icon_stem, symbolic_icon)
+QUICK_ACTIONS = [
+    # Docker
+    ("Docker", "Contenedores (docker ps)", "command", 'gnome-terminal -- bash -c "docker ps -a; exec bash"', "server", "utilities-terminal-symbolic"),
+    ("Docker", "Estadísticas (docker stats)", "command", 'gnome-terminal -- bash -c "docker stats; exec bash"', "monitor", "utilities-system-monitor-symbolic"),
+    ("Docker", "Iniciar contenedor", "command", "docker start NOMBRE_CONTENEDOR", "server", "media-playback-start-symbolic"),
+    ("Docker", "Detener contenedor", "command", "docker stop NOMBRE_CONTENEDOR", "server", "media-playback-stop-symbolic"),
+    ("Docker", "Reiniciar contenedor", "command", "docker restart NOMBRE_CONTENEDOR", "server", "view-refresh-symbolic"),
+    ("Docker", "Logs en vivo", "command", 'gnome-terminal -- bash -c "docker logs -f --tail 100 NOMBRE_CONTENEDOR; exec bash"', "terminal", "utilities-terminal-symbolic"),
+    ("Docker", "Limpiar sin uso (prune)", "command", 'gnome-terminal -- bash -c "docker system prune; exec bash"', "server", "user-trash-symbolic"),
+    # OBS Studio (launch flags + obs-cli WebSocket)
+    ("OBS Studio", "Abrir OBS Studio", "app", "obs", "obs", "camera-video-symbolic"),
+    ("OBS Studio", "Iniciar emitiendo", "command", "obs --startstreaming", "obs", "media-record-symbolic"),
+    ("OBS Studio", "Iniciar grabando", "command", "obs --startrecording", "record", "media-record-symbolic"),
+    ("OBS Studio", "Cámara virtual", "command", "obs --startvirtualcam", "obs", "camera-web-symbolic"),
+    ("OBS Studio", "Alternar emisión (obs-cli)", "command", "obs-cli stream toggle", "record", "media-record-symbolic"),
+    ("OBS Studio", "Alternar grabación (obs-cli)", "command", "obs-cli recording toggle", "record", "media-record-symbolic"),
+    ("OBS Studio", "Pausar grabación (obs-cli)", "command", "obs-cli recording pause toggle", "media-play", "media-playback-pause-symbolic"),
+    ("OBS Studio", "Cambiar escena (obs-cli)", "command", 'obs-cli scene switch "Escena 1"', "window", "view-grid-symbolic"),
+    # Git
+    ("Git", "Git status (terminal)", "command", 'gnome-terminal -- bash -c "git status; exec bash"', "git", "utilities-terminal-symbolic"),
+    ("Git", "Git pull (escribir)", "text", "git pull", "git", "emblem-synchronizing-symbolic"),
+    ("Git", "Git log reciente", "command", 'gnome-terminal -- bash -c "git log -n 15 --oneline --graph; exec bash"', "git", "utilities-terminal-symbolic"),
+    ("Git", "Git diff resumido", "command", 'gnome-terminal -- bash -c "git diff --stat; exec bash"', "git", "utilities-terminal-symbolic"),
+    ("Git", "Abrir GitHub", "url", "https://github.com/", "git", "web-browser-symbolic"),
+    # GNOME y Sistema
+    ("GNOME", "Bloquear pantalla", "hotkey", "Super+l", "lock", "system-lock-screen-symbolic"),
+    ("GNOME", "Captura interactiva", "app", "screenshot", "screenshot", "applets-screenshooter-symbolic"),
+    ("GNOME", "Vista de actividades", "hotkey", "Super_L", "window", "view-grid-symbolic"),
+    ("GNOME", "Monitor del sistema", "app", "gnome-system-monitor", "monitor", "utilities-system-monitor-symbolic"),
+    ("GNOME", "Alternar tema claro/oscuro", "command", 'cur=$(gsettings get org.gnome.desktop.interface color-scheme); if [ "$cur" = "\'prefer-dark\'" ]; then gsettings set org.gnome.desktop.interface color-scheme prefer-light; else gsettings set org.gnome.desktop.interface color-scheme prefer-dark; fi', "brightness", "weather-clear-night-symbolic"),
+    ("GNOME", "Reiniciar audio (PipeWire)", "command", "systemctl --user restart pipewire pipewire-pulse wireplumber", "volume-up", "audio-volume-high-symbolic"),
+    ("GNOME", "Ver IP y red", "command", 'gnome-terminal -- bash -c "ip -br a; exec bash"', "server", "network-wired-symbolic"),
+    ("GNOME", "Suspender equipo", "command", "systemctl suspend", "sleep", "system-suspend-symbolic"),
+]
 VALUE_HINTS = {
     "none": "Sin parámetro",
     "app": "Comando o app (ej. obs, firefox)",

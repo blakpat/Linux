@@ -35,6 +35,7 @@ except Exception as exc:
 ASSET_DIR = core.ASSET_DIR
 KEYS = core.KEYS
 FUNCTIONS = core.FUNCTIONS
+QUICK_ACTIONS = core.QUICK_ACTIONS
 CATALOG = core.CATALOG
 FUNCTION_ICONS = core.FUNCTION_ICONS
 VALUE_HINTS = core.VALUE_HINTS
@@ -46,7 +47,7 @@ DEVICE_SUBTITLE = "VID 5548 / PID 6670"
 TEENA_URL = "https://space.mirabox.net/"
 GUIDE_URL = "https://mirabox.net/blogs/tutorial/beginner-s-guide-introduction-to-the-streamdock-software-interface"
 
-CATEGORIES = ["Todas", "Navegación", "Sistema", "Multimedia", "Dispositivo"]
+CATEGORIES = ["Todas", "Navegación", "Sistema", "Multimedia", "Dispositivo", "Docker", "OBS Studio", "Git", "GNOME"]
 NO_VALUE_KINDS = {
     "none", "page_prev", "page_next", "brightness_up", "brightness_down", "sleep",
     "media_play", "media_next", "media_prev", "volume_up", "volume_down",
@@ -877,11 +878,18 @@ class MiraBoxApp:
         category = CATEGORIES[cat_idx] if 0 <= cat_idx < len(CATEGORIES) else "Todas"
         query = self.function_search.get_text().strip().casefold()
 
+        # Build unified catalog: base actions + predefined quick commands
+        entries = [
+            (group, label, kind, None, None, FUNCTION_ICONS.get(kind, "application-x-executable-symbolic"))
+            for group, label, kind in FUNCTIONS
+        ] + list(QUICK_ACTIONS)
+
         last_group = None
-        for group, label, kind in FUNCTIONS:
+        for entry in entries:
+            group, label, kind, default_value, icon_stem, sym_icon = entry
             if category != "Todas" and category != group:
                 continue
-            if query and query not in f"{group} {label}".casefold():
+            if query and query not in f"{group} {label} {default_value or ''}".casefold():
                 continue
             if group != last_group:
                 header_row = Gtk.ListBoxRow()
@@ -892,8 +900,7 @@ class MiraBoxApp:
                 self.library_list.append(header_row)
                 last_group = group
 
-            func_tuple = (group, label, kind)
-            self.visible_functions.append(func_tuple)
+            self.visible_functions.append(entry)
 
             row = Gtk.ListBoxRow()
             content = _box(horizontal=True, spacing=10)
@@ -902,7 +909,7 @@ class MiraBoxApp:
             content.set_margin_start(4)
             content.set_margin_end(2)
 
-            icon = Gtk.Image.new_from_icon_name(FUNCTION_ICONS.get(kind, "application-x-executable-symbolic"))
+            icon = Gtk.Image.new_from_icon_name(sym_icon)
             icon.set_pixel_size(16)
             icon.add_css_class("dim-label")
             content.append(icon)
@@ -915,23 +922,24 @@ class MiraBoxApp:
             add_btn = _icon_button(
                 "list-add-symbolic",
                 f"Asignar «{label}» a la tecla seleccionada",
-                lambda ft=func_tuple: self._assign_function(*ft),
+                lambda ent=entry: self._assign_function(*ent),
             )
             add_btn.set_opacity(0.7)
             content.append(add_btn)
 
             row.set_child(content)
-            row.set_tooltip_text(f"{label} — arrastra a una tecla o pulsa +")
+            tip = f"{label} — {default_value}" if default_value else f"{label} — arrastra a una tecla o pulsa +"
+            row.set_tooltip_text(tip)
 
             drag = Gtk.DragSource(actions=Gdk.DragAction.COPY)
-            drag.connect("prepare", lambda *_a, ft=func_tuple: self._on_library_drag(*ft))
+            drag.connect("prepare", lambda *_a, ent=entry: self._on_library_drag(*ent))
             row.add_controller(drag)
 
-            self._row_to_function[row] = func_tuple
+            self._row_to_function[row] = entry
             self.library_list.append(row)
 
-    def _on_library_drag(self, group, label, kind):
-        self._drag_function = (group, label, kind)
+    def _on_library_drag(self, group, label, kind, default_value=None, icon_stem=None, sym_icon=None):
+        self._drag_function = (group, label, kind, default_value, icon_stem, sym_icon)
         val = GObject.Value(str, kind)
         return Gdk.ContentProvider.new_for_value(val)
 
@@ -2648,7 +2656,7 @@ class MiraBoxApp:
             return
         self._assign_function(*func_tuple)
 
-    def _assign_function(self, group, label, kind):
+    def _assign_function(self, group, label, kind, default_value=None, icon_stem=None, _sym_icon=None):
         item = self.keys[str(self.selected_key)]
         item["kind"] = kind
         if kind == "folder":
@@ -2660,18 +2668,28 @@ class MiraBoxApp:
                 lambda name: self._finalize_folder(name, item, label),
             )
             return
-        default_icon = core.get_default_icon_for_kind(kind)
-        if default_icon:
-            item["icon"] = default_icon
-        current_label = str(item.get("label", "") or "").strip()
-        is_generic = (
-            not current_label
-            or re.fullmatch(r"(Tecla|Key)\s+\d+", current_label) is not None
-        )
-        if is_generic:
+        chosen_icon = ""
+        if icon_stem:
+            p = ASSET_DIR / f"{icon_stem}.png"
+            if p.is_file():
+                chosen_icon = str(p)
+        if not chosen_icon:
+            chosen_icon = core.get_default_icon_for_kind(kind)
+        if chosen_icon:
+            item["icon"] = chosen_icon
+        if default_value is not None:
+            item["value"] = default_value
             item["label"] = label[:30]
-        if kind == "back_scene":
-            item["value"] = self.scene.get("parent", "")
+        else:
+            current_label = str(item.get("label", "") or "").strip()
+            is_generic = (
+                not current_label
+                or re.fullmatch(r"(Tecla|Key)\s+\d+", current_label) is not None
+            )
+            if is_generic:
+                item["label"] = label[:30]
+            if kind == "back_scene":
+                item["value"] = self.scene.get("parent", "")
         core.save_profile(self.data)
         self._refresh_properties()
         self._refresh_keys()
@@ -2679,7 +2697,9 @@ class MiraBoxApp:
         self._toast(f"«{label}» asignada a tecla {self.selected_key}")
         if kind == "sequence":
             self._open_flow_dialog()
-        elif kind in ("app", "command", "url", "hotkey", "text", "page_go", "scene"):
+        elif default_value and ("NOMBRE_CONTENEDOR" in default_value or "Escena 1" in default_value):
+            self.value_entry.grab_focus()
+        elif default_value is None and kind in ("app", "command", "url", "hotkey", "text", "page_go", "scene"):
             self.value_entry.grab_focus()
 
     def _finalize_folder(self, name, item, label):
