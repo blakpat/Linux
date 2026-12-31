@@ -31,6 +31,8 @@ cp -a "$ROOT/assets" "$APP/assets"
 cp "$ROOT/99-mirabox.rules" "$BUILD/lib/udev/rules.d/99-mirabox.rules"
 install -m 755 "$ROOT/packaging/mirabox-control" "$BUILD/usr/bin/mirabox-control"
 install -m 644 "$ROOT/packaging/mirabox-control.desktop" "$BUILD/usr/share/applications/mirabox-control.desktop"
+mkdir -p "$BUILD/usr/share/icons/hicolor/scalable/apps"
+install -m 644 "$ROOT/assets/mirabox-control.svg" "$BUILD/usr/share/icons/hicolor/scalable/apps/mirabox-control.svg"
 
 cat > "$BUILD/DEBIAN/control" <<'CONTROL'
 Package: mirabox-control
@@ -50,6 +52,9 @@ set -e
 if command -v udevadm >/dev/null 2>&1; then
     udevadm control --reload-rules || true
     udevadm trigger --subsystem-match=hidraw || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
 fi
 exit 0
 POSTINST

@@ -2,9 +2,12 @@
 Version=1.0
 Type=Application
 Name=MiraBox Control
-Comment=Configura tu MiraBox HSV293S
+GenericName=Controlador de MiraBox Stream Dock
+Comment=Configura escenas, páginas, iconos y acciones para MiraBox HSV293S
 Exec=mirabox-control
-Icon=multimedia-player
+Icon=mirabox-control
 Terminal=false
 Categories=AudioVideo;Utility;
+Keywords=mirabox;streamdock;control;escenas;dock;device;
 StartupNotify=true
+StartupWMClass=MiraBox Control
