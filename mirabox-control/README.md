@@ -2,6 +2,27 @@
 
 Controlador de escritorio nativo (**GTK4 + libadwaita**) para **MiraBox HSV293S / Stream Dock 293S** (`5548:6670`) en Ubuntu. Sigue la organización documentada de StreamDock: barra superior, escenas, vista del dispositivo, biblioteca de funciones y propiedades de la tecla.
 
+## Capturas de pantalla
+
+<p align="center">
+  <img src="assets/preview-main.png" alt="MiraBox Control — Ventana principal con escenas, matriz 5×3, inspector de tecla y biblioteca de acciones" width="100%"/>
+</p>
+
+*Ventana principal en GTK4 + Libadwaita 1.5 con escenas vinculadas a aplicaciones, bisel hardware 5×3, inspector nativo y biblioteca de acciones agrupada en español.*
+
+<p align="center">
+  <img src="assets/preview-presets.png" alt="MiraBox Control — Presets populares" width="49%"/>
+  <img src="assets/preview-settings.png" alt="MiraBox Control — Ajustes" width="49%"/>
+</p>
+
+<p align="center">
+  <em>Izquierda: 12 presets públicos listos para usar con vista previa 5×3. Derecha: ajustes nativos con aplicación instantánea.</em>
+</p>
+
+<p align="center">
+  <img src="assets/preview-flow.png" alt="MiraBox Control — Editor de secuencia de acciones" width="75%"/>
+</p>
+
 ## Requisitos
 
 - **Sistema operativo**: Ubuntu 24.04 LTS x86_64 (Python 3.12).
@@ -92,7 +113,7 @@ rm -rf ~/.config/mirabox-control
 - Teclas: abrir aplicación/comando, abrir URL, hotkey, texto, Operation Flow de varios pasos, carpetas, cambio de escena, navegación de páginas, controles multimedia y brillo.
 - Iconos locales, títulos, copiar/pegar configuración y propiedades de tecla.
 - Ajustes generales, inicio de sesión, inicio minimizado, brillo LCD y logo fijo de arranque.
-- Presets populares con vista previa, acción completa e iconos/logos incluidos: Streaming/OBS, reuniones, productividad Ubuntu, edición multimedia y música/podcast.
+- 12 presets públicos con vista previa 5×3, iconos transparentes incluidos y auto-cambio de escena: Streaming/OBS, Escenas OBS, Reuniones, Productividad Ubuntu, Desarrollo (VS Code y Terminal), Escritorio GNOME, Oficina, Diseño (GIMP/Inkscape/Figma), Edición multimedia, Música y podcast, Gaming (Steam/Discord) y Sistema y Homelab.
 - Perfil guardado en `~/.config/mirabox-control/profile.json`.
 
 La documentación oficial también describe el Store/MiraBox Space, plugins externos, actualización de firmware, temporizador de pantalla y controles de modelos con perillas/táctil. El HSV293S solo presenta 15 teclas físicas al protocolo, y el SDK abierto no implementa el actualizador de firmware ni el servicio de tienda. Los plugins de Windows/macOS no se pueden instalar como plugins nativos de Ubuntu. Este paquete abre MiraBox Space en el navegador; los plugins de la comunidad se pueden añadir cuando exista una integración Linux compatible.
