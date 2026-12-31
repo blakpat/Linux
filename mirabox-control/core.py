@@ -37,7 +37,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "MiraBox Control"
 APP_ROOT = Path(__file__).resolve().parent
-APP_VERSION_FALLBACK = "0.6.4"
+APP_VERSION_FALLBACK = "0.6.5"
 GITHUB_REPO = "blakpat/Linux"
 RELEASE_TAG_PREFIX = "mirabox-control-v"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
@@ -112,6 +112,48 @@ FUNCTION_ICONS = {
     "brightness_down": "display-brightness-symbolic",
     "sleep": "weather-clear-night-symbolic",
 }
+KIND_DEFAULT_ICONS = {
+    "folder": "folder",
+    "back_scene": "page-prev",
+    "page_prev": "page-prev",
+    "page_next": "page-next",
+    "page_go": "page-next",
+    "scene": "window",
+    "app": "monitor",
+    "command": "terminal",
+    "url": "firefox",
+    "hotkey": "keyboard",
+    "text": "document",
+    "sequence": "layers",
+    "media_play": "media-play",
+    "media_next": "media-next",
+    "media_prev": "media-prev",
+    "volume_up": "volume-up",
+    "volume_down": "volume-down",
+    "mute": "mute",
+    "mic_mute": "mic-mute",
+    "brightness_up": "brightness",
+    "brightness_down": "brightness",
+    "sleep": "sleep",
+}
+
+
+def get_default_icon_for_kind(kind):
+    """Return the bundled PNG path string for an action kind, or '' if none."""
+    stem = KIND_DEFAULT_ICONS.get(kind, "")
+    if not stem:
+        return ""
+    path = ASSET_DIR / f"{stem}.png"
+    return str(path) if path.is_file() else ""
+
+
+def is_bundled_icon(icon_path):
+    """True if icon_path is empty or points to one of the bundled preset icons."""
+    raw = str(icon_path or "").strip()
+    if not raw:
+        return True
+    p = Path(raw)
+    return p.parent.name == "icons" and (ASSET_DIR / p.name).is_file()
 VALUE_HINTS = {
     "none": "Sin parámetro",
     "app": "Comando o app (ej. obs, firefox)",
@@ -449,6 +491,8 @@ def render_key(i, item, settings):
         "gamepad": ("#1d1a36", "#813d9c"),
         "layers": ("#231d2f", "#c061cb"),
         "record": ("#2b1619", "#e01b24"),
+        "sleep": ("#15182b", "#7c6cf0"),
+        "folder": ("#1c2432", "#3584e4"),
     }
     S = _SS
     W = H = 85 * S

@@ -1658,6 +1658,13 @@ class MiraBoxApp:
         if item.get("kind") == kind:
             return
         item["kind"] = kind
+        if kind == "none":
+            if core.is_bundled_icon(item.get("icon", "")):
+                item["icon"] = ""
+        elif core.is_bundled_icon(item.get("icon", "")):
+            default_icon = core.get_default_icon_for_kind(kind)
+            if default_icon:
+                item["icon"] = default_icon
         core.save_profile(self.data)
         self._refresh_properties()
         self._refresh_keys()
@@ -2653,6 +2660,16 @@ class MiraBoxApp:
                 lambda name: self._finalize_folder(name, item, label),
             )
             return
+        default_icon = core.get_default_icon_for_kind(kind)
+        if default_icon:
+            item["icon"] = default_icon
+        current_label = str(item.get("label", "") or "").strip()
+        is_generic = (
+            not current_label
+            or re.fullmatch(r"(Tecla|Key)\s+\d+", current_label) is not None
+        )
+        if is_generic:
+            item["label"] = label[:30]
         if kind == "back_scene":
             item["value"] = self.scene.get("parent", "")
         core.save_profile(self.data)
@@ -2682,6 +2699,10 @@ class MiraBoxApp:
         folder["parent"] = self.data["selected_scene"]
         self.data["scenes"][name] = folder
         item["value"] = name
+        item["label"] = name[:30]
+        default_icon = core.get_default_icon_for_kind("folder")
+        if default_icon:
+            item["icon"] = default_icon
         core.save_profile(self.data)
         self._refresh_properties()
         self._refresh_keys()
