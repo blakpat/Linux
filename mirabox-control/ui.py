@@ -1949,24 +1949,36 @@ class MiraBoxApp:
     # ------------------------------------------------------------------
     # file dialogs (Gtk.FileDialog — async, GC-safe)
     # ------------------------------------------------------------------
-    def _make_file_filters(self, name, patterns):
+    def _make_file_filters(self, name=None, patterns=None, filter_specs=None):
         store = Gio.ListStore.new(Gtk.FileFilter)
-        primary = Gtk.FileFilter()
-        primary.set_name(name)
-        for pat in patterns:
-            primary.add_pattern(pat)
-        store.append(primary)
+        default_filter = None
+        if filter_specs:
+            for fname, fpats in filter_specs:
+                flt = Gtk.FileFilter()
+                flt.set_name(fname)
+                for pat in fpats:
+                    flt.add_pattern(pat)
+                store.append(flt)
+                if default_filter is None:
+                    default_filter = flt
+        elif name and patterns:
+            primary = Gtk.FileFilter()
+            primary.set_name(name)
+            for pat in patterns:
+                primary.add_pattern(pat)
+            store.append(primary)
+            default_filter = primary
         all_files = Gtk.FileFilter()
         all_files.set_name("Todos los archivos")
         all_files.add_pattern("*")
         store.append(all_files)
-        return store, primary
+        return store, default_filter or all_files
 
-    def _open_file_dialog(self, title, on_path, filter_name=None, patterns=None, initial_dir=None):
+    def _open_file_dialog(self, title, on_path, filter_name=None, patterns=None, filter_specs=None, initial_dir=None):
         if hasattr(Gtk, "FileDialog"):
             dlg = Gtk.FileDialog(title=title, modal=True)
-            if filter_name and patterns:
-                filters, default_filter = self._make_file_filters(filter_name, patterns)
+            if filter_specs or (filter_name and patterns):
+                filters, default_filter = self._make_file_filters(filter_name, patterns, filter_specs)
                 dlg.set_filters(filters)
                 dlg.set_default_filter(default_filter)
             if initial_dir and Path(initial_dir).is_dir():
@@ -2008,13 +2020,13 @@ class MiraBoxApp:
         dlg.connect("response", respond)
         dlg.show()
 
-    def _save_file_dialog(self, title, on_path, initial_name=None, filter_name=None, patterns=None):
+    def _save_file_dialog(self, title, on_path, initial_name=None, filter_name=None, patterns=None, filter_specs=None):
         if hasattr(Gtk, "FileDialog"):
             dlg = Gtk.FileDialog(title=title, modal=True)
             if initial_name:
                 dlg.set_initial_name(initial_name)
-            if filter_name and patterns:
-                filters, default_filter = self._make_file_filters(filter_name, patterns)
+            if filter_specs or (filter_name and patterns):
+                filters, default_filter = self._make_file_filters(filter_name, patterns, filter_specs)
                 dlg.set_filters(filters)
                 dlg.set_default_filter(default_filter)
             self._active_file_dialog = dlg
@@ -2299,13 +2311,16 @@ class MiraBoxApp:
         self._toast("Vínculo guardado" if proc else "Vínculo eliminado")
 
     # ------------------------------------------------------------------
-    # export / import / reset
+    # export / import / reset (Linux JSON + StreamDock .SDProfile)
     # ------------------------------------------------------------------
     def _export_scene(self):
         def do_export(path):
             try:
-                Path(path).write_text(json.dumps(self.scene, ensure_ascii=False, indent=2), encoding="utf-8")
-                self._toast("Escena exportada")
+                fmt = core.export_scene(self.scene, path, all_scenes=self.data["scenes"])
+                if fmt == "sdprofile":
+                    self._toast("Escena exportada como .SDProfile (compatible con Windows/macOS)")
+                else:
+                    self._toast("Escena exportada (.json)")
             except Exception as exc:
                 self._show_info("No se pudo exportar", str(exc))
 
@@ -2314,32 +2329,47 @@ class MiraBoxApp:
             "Exportar escena",
             do_export,
             initial_name=f"{safe_name}.json",
-            filter_name="Archivos JSON",
-            patterns=["*.json", "*.JSON"],
+            filter_specs=[
+                ("Escena MiraBox (.json)", ["*.json", "*.JSON"]),
+                ("Perfil StreamDock (.SDProfile)", ["*.SDProfile", "*.sdprofile"]),
+            ],
         )
 
     def _import_scene(self):
         def do_import(path):
             try:
-                scene = json.loads(Path(path).read_text(encoding="utf-8"))
-                name = scene.get("name", Path(path).stem)
-                scene = core.normalize({"selected_scene": name, "scenes": {name: scene}})["scenes"][name]
-                if name in self.data["scenes"]:
-                    name = f"{name} (importada)"
-                    scene["name"] = name
-                self.data["scenes"][name] = scene
+                name, scenes_dict, stats = core.import_scene_file(path, existing_scenes=self.data["scenes"])
+                for sname, sdata in scenes_dict.items():
+                    self.data["scenes"][sname] = sdata
                 self.data["selected_scene"] = name
                 core.save_profile(self.data)
                 self._refresh_all()
-                self._toast(f"Escena «{name}» importada")
+                summary = f"Escena «{name}» importada ({stats['pages']} pág., {stats['keys_imported']} teclas"
+                if stats["folders"]:
+                    summary += f", {stats['folders']} carpetas"
+                summary += ")"
+                self._toast(summary)
+                if stats["warnings"]:
+                    uniq = list(dict.fromkeys(stats["warnings"]))
+                    preview = "\n".join(f"• {w}" for w in uniq[:12])
+                    if len(uniq) > 12:
+                        preview += f"\n… (+{len(uniq) - 12} más)"
+                    self._show_info(
+                        "Acciones de Windows para revisar",
+                        f"Se importó «{name}» con sus iconos y páginas.\n"
+                        f"Algunas acciones eran específicas de Windows o plugins externos y quedaron listas para reasignar:\n\n{preview}",
+                    )
             except Exception as exc:
                 self._show_info("No se pudo importar", str(exc))
 
         self._open_file_dialog(
-            "Importar escena",
+            "Importar escena (Linux / Windows)",
             do_import,
-            filter_name="Archivos JSON",
-            patterns=["*.json", "*.JSON"],
+            filter_specs=[
+                ("Escenas compatibles (.json, .SDProfile)", ["*.json", "*.JSON", "*.SDProfile", "*.sdprofile", "*.streamDeckProfile"]),
+                ("Perfil StreamDock (.SDProfile)", ["*.SDProfile", "*.sdprofile", "*.streamDeckProfile"]),
+                ("Escena MiraBox (.json)", ["*.json", "*.JSON"]),
+            ],
         )
 
     def _reset_scene(self):

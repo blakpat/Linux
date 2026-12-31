@@ -20,6 +20,7 @@ import hashlib
 import hmac
 import json
 import logging
+import ntpath
 import os
 import re
 import shlex
@@ -30,14 +31,16 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 import webbrowser
+import zipfile
 from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "MiraBox Control"
 APP_ROOT = Path(__file__).resolve().parent
-APP_VERSION_FALLBACK = "0.6.9"
+APP_VERSION_FALLBACK = "0.6.10"
 GITHUB_REPO = "blakpat/Linux"
 RELEASE_TAG_PREFIX = "mirabox-control-v"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
@@ -1677,3 +1680,816 @@ def install_update(update_info, progress_cb=None):
             err = (proc.stderr or proc.stdout or "").strip()
             raise RuntimeError(f"No se pudo instalar la actualización: {err or f'código {proc.returncode}'}")
     return True
+
+
+# ----------------------------------------------------------------------
+# Scene import / export (Linux JSON & StreamDock Windows/macOS .SDProfile)
+# ----------------------------------------------------------------------
+IMPORTED_ICONS_DIR = CONFIG_DIR / "imported_icons"
+SD_MULTIMEDIA_TO_KIND = {
+    0: ("media_play", "Play / Pause"),
+    1: ("media_play", "Stop / Pause"),
+    2: ("media_prev", "Anterior"),
+    3: ("media_next", "Siguiente"),
+    4: ("mute", "Silenciar"),
+    5: ("volume_up", "Volumen +"),
+    6: ("volume_down", "Volumen -"),
+}
+KIND_TO_SD_MULTIMEDIA = {
+    "media_play": 0,
+    "media_prev": 2,
+    "media_next": 3,
+    "mute": 4,
+    "volume_up": 5,
+    "volume_down": 6,
+}
+_WIN_APP_ALIASES = {
+    "spotify": ("app", "spotify"),
+    "discord": ("app", "discord"),
+    "brave": ("app", "brave-browser"),
+    "google chrome": ("app", "google-chrome"),
+    "chrome": ("app", "google-chrome"),
+    "microsoft edge": ("app", "microsoft-edge"),
+    "msedge": ("app", "microsoft-edge"),
+    "firefox": ("app", "firefox"),
+    "mozilla firefox": ("app", "firefox"),
+    "steam": ("app", "steam"),
+    "visual studio code": ("app", "code"),
+    "vscode": ("app", "code"),
+    "code": ("app", "code"),
+    "obs studio": ("app", "obs"),
+    "obs": ("app", "obs"),
+    "obs64": ("app", "obs"),
+    "gimp": ("app", "gimp"),
+    "inkscape": ("app", "inkscape"),
+    "vlc": ("app", "vlc"),
+    "telegram": ("app", "telegram-desktop"),
+    "slack": ("app", "slack"),
+    "zoom": ("app", "zoom"),
+    "whatsapp": ("url", "https://web.whatsapp.com"),
+    "antigravity": ("app", "antigravity"),
+    "notepad++": ("app", "gnome-text-editor"),
+    "terminal": ("app", "gnome-terminal"),
+    "windows terminal": ("app", "gnome-terminal"),
+    "powershell": ("app", "gnome-terminal"),
+    "cmd": ("app", "gnome-terminal"),
+}
+_WIN_PROC_TO_LINUX = {
+    "brave": "brave-browser",
+    "msedge": "microsoft-edge",
+    "chrome": "google-chrome",
+    "obs64": "obs",
+    "obs32": "obs",
+    "code": "code",
+    "spotify": "spotify",
+    "discord": "discord",
+    "steam": "steam",
+    "firefox": "firefox",
+    "antigravity": "antigravity",
+    "telegram": "telegram-desktop",
+    "slack": "slack",
+    "zoom": "zoom",
+}
+_VK_TO_KEYSYM = {
+    8: "BackSpace",
+    9: "Tab",
+    13: "Return",
+    19: "Pause",
+    20: "Caps_Lock",
+    27: "Escape",
+    32: "space",
+    33: "Prior",
+    34: "Next",
+    35: "End",
+    36: "Home",
+    37: "Left",
+    38: "Up",
+    39: "Right",
+    40: "Down",
+    44: "Print",
+    45: "Insert",
+    46: "Delete",
+    186: "semicolon",
+    187: "equal",
+    188: "comma",
+    189: "minus",
+    190: "period",
+    191: "slash",
+    192: "grave",
+    219: "bracketleft",
+    220: "backslash",
+    221: "bracketright",
+    222: "apostrophe",
+}
+for _c in range(ord("A"), ord("Z") + 1):
+    _VK_TO_KEYSYM[_c] = chr(_c).lower()
+for _d in range(ord("0"), ord("9") + 1):
+    _VK_TO_KEYSYM[_d] = chr(_d)
+for _n in range(10):
+    _VK_TO_KEYSYM[96 + _n] = f"KP_{_n}"
+for _f in range(1, 25):
+    _VK_TO_KEYSYM[111 + _f] = f"F{_f}"
+_KEYSYM_TO_VK = {v.lower(): k for k, v in _VK_TO_KEYSYM.items()}
+_KEYSYM_TO_VK.update({"enter": 13, "return": 13, "esc": 27, "pgup": 33, "pgdn": 34, "del": 46, "bs": 8})
+
+_MAX_SINGLE_ICON_BYTES = 8 * 1024 * 1024
+_MAX_TOTAL_ICON_BYTES = 100 * 1024 * 1024
+
+
+def _safe_slug(name):
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(name or "scene")).strip("_").lower()
+    return slug[:40] or "scene"
+
+
+def _unique_scene_name(base, existing):
+    name = str(base or "").strip() or "Escena importada"
+    if name not in existing:
+        return name
+    n = 2
+    while f"{name} ({n})" in existing:
+        n += 1
+    return f"{name} ({n})"
+
+
+def _normalize_win_app_identifier(raw):
+    text = str(raw or "").strip()
+    if not text or text.casefold() in ("ninguno", "none", "null"):
+        return ""
+    base = ntpath.basename(text.replace("\\", "/")).strip()
+    stem = re.sub(r"\.exe$", "", base, flags=re.IGNORECASE).strip().lower()
+    if not stem or stem in ("ninguno", "none"):
+        return ""
+    return _WIN_PROC_TO_LINUX.get(stem, stem)
+
+
+def _sd_hotkey_to_linux(hk):
+    if not isinstance(hk, dict):
+        return ""
+    vk = hk.get("VKeyCode", -1)
+    if not isinstance(vk, int) or vk <= 0:
+        return ""
+    key = _VK_TO_KEYSYM.get(vk, "")
+    if not key:
+        return ""
+    parts = []
+    if hk.get("KeyCtrl"):
+        parts.append("ctrl")
+    if hk.get("KeyCmd"):
+        parts.append("Super")
+    if hk.get("KeyOption"):
+        parts.append("alt")
+    if hk.get("KeyShift"):
+        parts.append("shift")
+    parts.append(key)
+    return "+".join(parts)
+
+
+def _linux_hotkey_to_sd(combo):
+    raw = str(combo or "").strip()
+    if not raw:
+        return None
+    ctrl = shift = alt = cmd = False
+    vk = -1
+    for token in [t.strip() for t in raw.split("+") if t.strip()]:
+        low = token.lower()
+        if low in ("ctrl", "control", "primary"):
+            ctrl = True
+        elif low in ("shift",):
+            shift = True
+        elif low in ("alt", "option"):
+            alt = True
+        elif low in ("super", "meta", "win", "cmd", "command"):
+            cmd = True
+        elif low in _KEYSYM_TO_VK:
+            vk = _KEYSYM_TO_VK[low]
+    if vk <= 0:
+        return None
+    return {
+        "KeyCmd": cmd,
+        "KeyCtrl": ctrl,
+        "KeyModifiers": 65536,
+        "KeyOption": alt,
+        "KeyShift": shift,
+        "NativeCode": -1,
+        "QTKeyCode": -1,
+        "VKeyCode": vk,
+    }
+
+
+def _resolve_win_app_name(name):
+    raw = str(name or "").strip()
+    if not raw:
+        return None
+    low = re.sub(r"\s*-\s*acceso directo$", "", raw, flags=re.IGNORECASE).strip().lower()
+    if low in _WIN_APP_ALIASES:
+        return _WIN_APP_ALIASES[low]
+    for alias, target in _WIN_APP_ALIASES.items():
+        if alias in low:
+            return target
+    return None
+
+
+def _extract_sd_icon(zf, rel_path, prefix, dest_dir, cache, budget):
+    rel = str(rel_path or "").replace("\\", "/").strip().lstrip("/")
+    if not rel or ".." in rel.split("/"):
+        return ""
+    candidates = [
+        f"{prefix}{rel}" if prefix else rel,
+        f"{prefix}Images/{rel}" if prefix else f"Images/{rel}",
+        f"Images/{rel}",
+        rel,
+    ]
+    all_names = zf.namelist()
+    all_names_set = set(all_names)
+    low_map = {n.lower(): n for n in all_names}
+    chosen = None
+    for cand in candidates:
+        if cand in all_names_set:
+            chosen = cand
+            break
+        if cand.lower() in low_map:
+            chosen = low_map[cand.lower()]
+            break
+    if chosen is None:
+        return ""
+    if chosen in cache:
+        return cache[chosen]
+    info = zf.getinfo(chosen)
+    if info.file_size <= 0 or info.file_size > _MAX_SINGLE_ICON_BYTES:
+        return ""
+    if budget[0] + info.file_size > _MAX_TOTAL_ICON_BYTES:
+        return ""
+    ext = Path(chosen).suffix.lower()
+    if ext not in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"):
+        return ""
+    data = zf.read(chosen)
+    budget[0] += len(data)
+    digest = hashlib.sha256(data).hexdigest()[:16]
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    target = (dest_dir / f"{digest}{ext}").resolve()
+    if dest_dir.resolve() not in target.parents:
+        return ""
+    if not target.exists():
+        target.write_bytes(data)
+    cache[chosen] = str(target)
+    return str(target)
+
+
+def _clean_title(title, fallback=""):
+    txt = str(title or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    txt = re.sub(r"\s*\n\s*", " ", txt).strip()
+    return txt or fallback
+
+
+def _convert_sd_open_path(raw_path):
+    p = str(raw_path or "").strip()
+    if not p:
+        return None, ""
+    if re.match(r"^(https?|mailto)://", p, re.IGNORECASE) or p.lower().startswith("mailto:"):
+        return "url", p
+    base = ntpath.basename(p.replace("\\", "/")).lower()
+    if base.endswith((".bat", ".cmd", ".ps1")):
+        if any(tok in base for tok in ("poweroff", "shutdown", "apagar")):
+            return "command", "systemctl poweroff"
+        if any(tok in base for tok in ("reboot", "restart", "reiniciar")):
+            return "command", "systemctl reboot"
+        return None, f"Script Windows ({base})"
+    if base.endswith((".exe", ".lnk", ".moba", ".msi")):
+        return None, f"Archivo Windows ({base})"
+    if p.startswith("/") or base.endswith(".sh"):
+        return "command", p
+    return None, base
+
+
+def _convert_sd_action(act, key_num, zf, prefix, dest_dir, cache, budget, stats, parent_name, folder_loader):
+    item = key_default(key_num)
+    uuid_str = str(act.get("UUID") or "").strip()
+    states = act.get("States") or []
+    st0 = states[0] if states and isinstance(states[0], dict) else {}
+    settings = act.get("Settings") if isinstance(act.get("Settings"), dict) else {}
+    raw_title = _clean_title(st0.get("Title", ""))
+    icon_path = _extract_sd_icon(zf, st0.get("Image", ""), prefix, dest_dir, cache, budget)
+    if icon_path:
+        stats["icons_extracted"] += 1
+
+    kind = "none"
+    value = ""
+    default_label = f"Tecla {key_num}"
+
+    if uuid_str == "com.hotspot.streamdock.system.multimedia":
+        idx = settings.get("actionIdx", 0)
+        try:
+            idx = int(idx)
+        except (TypeError, ValueError):
+            idx = 0
+        kind, default_label = SD_MULTIMEDIA_TO_KIND.get(idx, ("media_play", "Multimedia"))
+    elif uuid_str == "com.hotspot.streamdock.device.brightness":
+        idx = settings.get("actionIdx", 0)
+        if str(idx) == "1":
+            kind, default_label = "brightness_down", "Brillo -"
+        else:
+            kind, default_label = "brightness_up", "Brillo +"
+    elif uuid_str == "com.hotspot.streamdock.page.next":
+        kind, default_label = "page_next", "Siguiente"
+    elif uuid_str == "com.hotspot.streamdock.page.previous":
+        kind, default_label = "page_prev", "Anterior"
+    elif uuid_str == "com.hotspot.streamdock.profile.backtoparent":
+        kind, value, default_label = "back_scene", "", "Volver"
+    elif uuid_str == "com.hotspot.streamdock.profile.rotate":
+        target_uuid = str(settings.get("ProfileUUID") or "").strip()
+        if target_uuid == "PreviousScene":
+            kind, value, default_label = "back_scene", "", "Escena anterior"
+        else:
+            kind, value, default_label = "scene", "", "Cambiar escena"
+    elif uuid_str == "com.hotspot.streamdock.profile.openchild":
+        child_uuid = str(settings.get("ProfileUUID") or "").strip()
+        folder_name = raw_title or "Carpeta"
+        if child_uuid:
+            created = folder_loader(child_uuid, folder_name, parent_name)
+            if created:
+                kind, value, default_label = "folder", created, created
+            else:
+                stats["warnings"].append(f"Carpeta no encontrada en perfil: {folder_name}")
+        else:
+            stats["warnings"].append(f"Carpeta sin destino: {folder_name}")
+    elif uuid_str == "com.hotspot.streamdock.system.website":
+        url = str(settings.get("path") or settings.get("url") or "").strip()
+        if url:
+            kind, value = "url", url
+            host = re.sub(r"^https?://(www\.)?", "", url, flags=re.IGNORECASE).split("/")[0]
+            default_label = host or "Web"
+    elif uuid_str == "com.hotspot.streamdock.system.text":
+        text = str(settings.get("pastedText") or "")
+        if text:
+            kind, value = "text", text
+            first_line = text.strip().splitlines()[0][:18] if text.strip() else "Texto"
+            default_label = first_line
+    elif uuid_str == "com.hotspot.streamdock.system.hotkey":
+        hotkeys = settings.get("Hotkeys") or []
+        combo = _sd_hotkey_to_linux(hotkeys[0]) if hotkeys else ""
+        if combo:
+            kind, value, default_label = "hotkey", combo, combo
+        else:
+            stats["warnings"].append(f"Atajo no reconocido en tecla {key_num}")
+    elif uuid_str == "com.hotspot.streamdock.system.openApps":
+        apps = settings.get("applications") or []
+        aid = settings.get("appId")
+        app_name = ""
+        if isinstance(aid, str) and aid.isdigit():
+            aid = int(aid)
+        if isinstance(aid, int) and isinstance(apps, list) and 0 <= aid < len(apps) and isinstance(apps[aid], dict):
+            app_name = str(apps[aid].get("name") or "").strip()
+        clean_app = re.sub(r"\s*-\s*acceso directo$", "", app_name, flags=re.IGNORECASE).strip()
+        mapped = _resolve_win_app_name(app_name)
+        if mapped:
+            kind, value = mapped
+            default_label = clean_app or value
+        else:
+            default_label = clean_app or "App Windows"
+            if clean_app:
+                stats["warnings"].append(f"App de Windows sin equivalente directo: {clean_app}")
+    elif uuid_str == "com.hotspot.streamdock.system.open":
+        raw_path = str(settings.get("path") or "").strip()
+        mapped_kind, mapped_val = _convert_sd_open_path(raw_path)
+        if mapped_kind:
+            kind, value = mapped_kind, mapped_val
+            default_label = mapped_val if mapped_kind == "url" else (
+                "Apagar" if "poweroff" in mapped_val else ("Reiniciar" if "reboot" in mapped_val else ntpath.basename(mapped_val))
+            )
+        elif mapped_val:
+            default_label = ntpath.basename(raw_path.replace("\\", "/")) or "Abrir"
+            stats["warnings"].append(mapped_val)
+    elif uuid_str == "com.hotspot.streamdock.multiactions.routine":
+        raw_subs = act.get("Actions") or []
+        sub_list = []
+        for entry in raw_subs:
+            if isinstance(entry, dict) and isinstance(entry.get("Actions"), list):
+                sub_list.extend(entry["Actions"])
+            elif isinstance(entry, dict):
+                sub_list.append(entry)
+        steps = []
+        for sub in sub_list:
+            su = str(sub.get("UUID") or "")
+            ss = sub.get("Settings") if isinstance(sub.get("Settings"), dict) else {}
+            if su == "com.hotspot.streamdock.system.hotkey":
+                hks = ss.get("Hotkeys") or []
+                c = _sd_hotkey_to_linux(hks[0]) if hks else ""
+                if c:
+                    steps.append(f"hotkey:{c}")
+            elif su == "com.hotspot.streamdock.system.text":
+                tx = str(ss.get("pastedText") or "").strip()
+                if tx:
+                    steps.append(f"text:{tx}")
+            elif su == "com.hotspot.streamdock.system.website":
+                u = str(ss.get("path") or ss.get("url") or "").strip()
+                if u:
+                    steps.append(f"url:{u}")
+            elif su == "com.hotspot.streamdock.system.openApps":
+                apps = ss.get("applications") or []
+                aid = ss.get("appId")
+                if isinstance(aid, str) and aid.isdigit():
+                    aid = int(aid)
+                if isinstance(aid, int) and isinstance(apps, list) and 0 <= aid < len(apps) and isinstance(apps[aid], dict):
+                    m = _resolve_win_app_name(apps[aid].get("name", ""))
+                    if m:
+                        steps.append(f"{m[0]}:{m[1]}")
+            elif su == "com.hotspot.streamdock.system.open":
+                mk, mv = _convert_sd_open_path(ss.get("path", ""))
+                if mk:
+                    steps.append(f"{'cmd' if mk == 'command' else mk}:{mv}")
+            elif su == "com.hotspot.streamdock.multiactions.delay":
+                try:
+                    ms = int(float(ss.get("delay", 200)))
+                    steps.append(f"delay:{max(0, min(30000, ms))}")
+                except (TypeError, ValueError):
+                    pass
+        if steps:
+            kind, value, default_label = "sequence", "\n".join(steps), "Secuencia"
+        else:
+            default_label = "Rutina Windows"
+            stats["warnings"].append(f"Rutina de Windows sin pasos compatibles en tecla {key_num}")
+    elif uuid_str == "com.barraider.wintools.audiomute":
+        kind, default_label = "mute", "Silenciar audio"
+    elif uuid_str == "com.hotspot.streamdock.discord.mute":
+        kind, default_label = "mic_mute", "Silenciar mic"
+    else:
+        short = uuid_str.split(".")[-1] if uuid_str else "desconocida"
+        default_label = raw_title or short
+        if uuid_str:
+            stats["warnings"].append(f"Plugin externo no soportado: {short}")
+
+    item["kind"] = kind
+    item["value"] = value
+    item["label"] = raw_title or default_label
+    item["icon"] = icon_path or get_default_icon_for_kind(kind)
+    return item
+
+
+def import_sdprofile(path, existing_scenes=None, icon_dir=None):
+    """Import a Windows/macOS StreamDock .SDProfile ZIP into MiraBox Control scenes."""
+    existing = set(existing_scenes.keys()) if isinstance(existing_scenes, dict) else set(existing_scenes or ())
+    src = Path(path)
+    if not zipfile.is_zipfile(src):
+        raise ValueError("El archivo .SDProfile no es un archivo ZIP válido.")
+
+    stats = {"pages": 0, "keys_imported": 0, "folders": 0, "icons_extracted": 0, "warnings": []}
+    imported = {}
+    icon_cache = {}
+    budget = [0]
+
+    with zipfile.ZipFile(src) as zf:
+        names = set(zf.namelist())
+        if "manifest.json" not in names:
+            raise ValueError("El archivo .SDProfile no contiene manifest.json.")
+        root_manifest = json.loads(zf.read("manifest.json").decode("utf-8", errors="replace"))
+        base_name = str(root_manifest.get("Name") or src.stem).strip() or src.stem
+        primary_name = _unique_scene_name(base_name, existing)
+        existing.add(primary_name)
+
+        dest_base = Path(icon_dir) if icon_dir else IMPORTED_ICONS_DIR
+        slug = f"{_safe_slug(primary_name)}-{hashlib.sha256(primary_name.encode('utf-8')).hexdigest()[:6]}"
+        dest_dir = dest_base / slug
+
+        visited_folders = set()
+
+        def load_manifest_dict(entry):
+            if entry not in names:
+                return None
+            return json.loads(zf.read(entry).decode("utf-8", errors="replace"))
+
+        def convert_page(manifest, prefix, page_name, parent_name):
+            keys = {str(i): key_default(i) for i in range(1, KEYS + 1)}
+            actions = manifest.get("Actions") or {}
+            for pos, act in actions.items():
+                if not isinstance(act, dict):
+                    continue
+                if act.get("Controller") == "Information":
+                    continue
+                parts = str(pos).split(",")
+                if len(parts) != 2:
+                    continue
+                try:
+                    col, row = int(parts[0]), int(parts[1])
+                except ValueError:
+                    continue
+                if not (0 <= col < 5 and 0 <= row < 3):
+                    continue
+                key_num = row * 5 + col + 1
+                keys[str(key_num)] = _convert_sd_action(
+                    act, key_num, zf, prefix, dest_dir, icon_cache, budget, stats,
+                    parent_name, load_folder,
+                )
+                stats["keys_imported"] += 1
+            return {"name": page_name, "keys": keys}
+
+        def load_folder(child_uuid, folder_label, parent_name):
+            norm_uuid = child_uuid if child_uuid.endswith(".sdProfile") else f"{child_uuid}.sdProfile"
+            if norm_uuid in visited_folders:
+                return ""
+            manifest_entry = f"profiles/{norm_uuid}/manifest.json"
+            child_manifest = load_manifest_dict(manifest_entry)
+            if child_manifest is None:
+                return ""
+            visited_folders.add(norm_uuid)
+            fname = _unique_scene_name(folder_label or child_manifest.get("Name") or "Carpeta", existing)
+            existing.add(fname)
+            child_pages = []
+            c_pages = (child_manifest.get("Pages") or {}).get("Pages") or []
+            if len(c_pages) > 1:
+                for idx, pu in enumerate(c_pages):
+                    p_norm = pu if pu.endswith(".sdProfile") else f"{pu}.sdProfile"
+                    p_entry = f"profiles/{p_norm}/manifest.json"
+                    pm = load_manifest_dict(p_entry)
+                    if pm is not None:
+                        child_pages.append(convert_page(pm, f"profiles/{p_norm}/", f"Página {idx + 1}", fname))
+                    else:
+                        child_pages.append(convert_page(child_manifest, f"profiles/{norm_uuid}/", f"Página {idx + 1}", fname))
+            else:
+                child_pages.append(convert_page(child_manifest, f"profiles/{norm_uuid}/", "Página 1", fname))
+            imported[fname] = {
+                "name": fname,
+                "linked_app": "",
+                "parent": parent_name,
+                "pages": child_pages or [{"name": "Página 1", "keys": {str(i): key_default(i) for i in range(1, KEYS + 1)}}],
+                "page": 0,
+            }
+            stats["folders"] += 1
+            return fname
+
+        page_uuids = (root_manifest.get("Pages") or {}).get("Pages") or []
+        pages = []
+        root_used = False
+        if page_uuids:
+            for idx, pu in enumerate(page_uuids):
+                p_norm = pu if pu.endswith(".sdProfile") else f"{pu}.sdProfile"
+                p_entry = f"profiles/{p_norm}/manifest.json"
+                pm = load_manifest_dict(p_entry)
+                if pm is not None:
+                    pages.append(convert_page(pm, f"profiles/{p_norm}/", f"Página {idx + 1}", primary_name))
+                elif not root_used:
+                    root_used = True
+                    pages.append(convert_page(root_manifest, "", f"Página {idx + 1}", primary_name))
+        if not pages:
+            pages.append(convert_page(root_manifest, "", "Página 1", primary_name))
+
+        stats["pages"] = len(pages)
+        linked = _normalize_win_app_identifier(root_manifest.get("AppIdentifier", ""))
+        primary_scene = {
+            "name": primary_name,
+            "linked_app": linked,
+            "pages": pages,
+            "page": 0,
+        }
+        ordered = {primary_name: primary_scene}
+        ordered.update(imported)
+    return primary_name, ordered, stats
+
+
+def import_scene_file(path, existing_scenes=None, icon_dir=None):
+    """Auto-detect and import a MiraBox JSON scene or StreamDock .SDProfile."""
+    src = Path(path)
+    low = src.suffix.lower()
+    if low in (".sdprofile", ".streamdeckprofile") or zipfile.is_zipfile(src):
+        return import_sdprofile(src, existing_scenes=existing_scenes, icon_dir=icon_dir)
+
+    raw = json.loads(src.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError("El archivo JSON no contiene una escena válida.")
+    existing = set(existing_scenes.keys()) if isinstance(existing_scenes, dict) else set(existing_scenes or ())
+
+    if raw.get("format") == "mirabox-control-scene" and isinstance(raw.get("scene"), dict):
+        scene_raw = raw["scene"]
+        children_raw = raw.get("children") if isinstance(raw.get("children"), dict) else {}
+    else:
+        scene_raw = raw
+        children_raw = raw.get("children") if isinstance(raw.get("children"), dict) else {}
+
+    base_name = str(scene_raw.get("name") or src.stem).strip() or src.stem
+    primary_name = _unique_scene_name(base_name, existing)
+    existing.add(primary_name)
+
+    norm_map = {primary_name: dict(scene_raw, name=primary_name)}
+    rename_map = {base_name: primary_name}
+    for cname, cdata in children_raw.items():
+        if not isinstance(cdata, dict):
+            continue
+        new_cname = _unique_scene_name(cdata.get("name") or cname, existing)
+        existing.add(new_cname)
+        rename_map[cname] = new_cname
+        norm_map[new_cname] = dict(cdata, name=new_cname)
+
+    normalized = normalize({"selected_scene": primary_name, "scenes": norm_map})["scenes"]
+    for sc in normalized.values():
+        if sc.get("parent") in rename_map:
+            sc["parent"] = rename_map[sc["parent"]]
+        for page in sc.get("pages", []):
+            for item in page.get("keys", {}).values():
+                if item.get("kind") in ("folder", "scene") and item.get("value") in rename_map:
+                    item["value"] = rename_map[item["value"]]
+
+    keys_count = sum(
+        1 for sc in normalized.values()
+        for pg in sc.get("pages", [])
+        for it in pg.get("keys", {}).values()
+        if it.get("kind") != "none"
+    )
+    stats = {
+        "pages": len(normalized[primary_name].get("pages", [])),
+        "keys_imported": keys_count,
+        "folders": max(0, len(normalized) - 1),
+        "icons_extracted": 0,
+        "warnings": [],
+    }
+    return primary_name, normalized, stats
+
+
+def _collect_scene_children(scene_name, all_scenes, visited=None):
+    if visited is None:
+        visited = set()
+    children = {}
+    if not isinstance(all_scenes, dict):
+        return children
+    for cname, cdata in all_scenes.items():
+        if cname in visited or cname == scene_name:
+            continue
+        if isinstance(cdata, dict) and cdata.get("parent") == scene_name:
+            visited.add(cname)
+            children[cname] = cdata
+            children.update(_collect_scene_children(cname, all_scenes, visited))
+    return children
+
+
+def _embed_icon_to_sd(zf, icon_path, prefix, icon_cache):
+    raw = str(icon_path or "").strip()
+    if not raw:
+        return ""
+    p = Path(raw)
+    if not p.is_file():
+        return ""
+    cache_key = (prefix, str(p))
+    if cache_key in icon_cache:
+        return icon_cache[cache_key]
+    data = p.read_bytes()
+    ext = p.suffix.lower() or ".png"
+    digest = hashlib.sha256(data).hexdigest()[:24].upper()
+    rel = f"Images/{digest}{ext}"
+    zf.writestr(f"{prefix}{rel}" if prefix else rel, data)
+    icon_cache[cache_key] = rel
+    return rel
+
+
+def _page_to_sd_actions(page, zf, prefix, folder_uuid_map, icon_cache):
+    actions = {}
+    for k_str, item in (page.get("keys") or {}).items():
+        if not isinstance(item, dict):
+            continue
+        try:
+            k_num = int(k_str)
+        except ValueError:
+            continue
+        if not (1 <= k_num <= KEYS):
+            continue
+        kind = item.get("kind", "none")
+        val = str(item.get("value") or "")
+        label = str(item.get("label") or "")
+        icon_rel = _embed_icon_to_sd(zf, item.get("icon", ""), prefix, icon_cache)
+        if kind == "none" and not icon_rel:
+            continue
+
+        col = (k_num - 1) % 5
+        row = (k_num - 1) // 5
+        uuid_str = ""
+        settings = {}
+        state = {"Image": icon_rel, "Title": label}
+        sub_actions = None
+
+        if kind in KIND_TO_SD_MULTIMEDIA:
+            uuid_str = "com.hotspot.streamdock.system.multimedia"
+            settings = {"actionIdx": KIND_TO_SD_MULTIMEDIA[kind]}
+        elif kind == "brightness_up":
+            uuid_str = "com.hotspot.streamdock.device.brightness"
+            settings = {"actionIdx": 0}
+        elif kind == "brightness_down":
+            uuid_str = "com.hotspot.streamdock.device.brightness"
+            settings = {"actionIdx": 1}
+        elif kind == "page_next":
+            uuid_str = "com.hotspot.streamdock.page.next"
+        elif kind == "page_prev":
+            uuid_str = "com.hotspot.streamdock.page.previous"
+        elif kind == "back_scene":
+            uuid_str = "com.hotspot.streamdock.profile.backtoparent"
+        elif kind == "folder" and val in folder_uuid_map:
+            uuid_str = "com.hotspot.streamdock.profile.openchild"
+            settings = {"ProfileUUID": folder_uuid_map[val]}
+        elif kind == "scene":
+            uuid_str = "com.hotspot.streamdock.profile.rotate"
+            settings = {"DeviceUUID": "", "ProfileUUID": folder_uuid_map.get(val, "")}
+        elif kind == "url":
+            uuid_str = "com.hotspot.streamdock.system.website"
+            settings = {"openInBrowser": True, "path": val}
+        elif kind == "text":
+            uuid_str = "com.hotspot.streamdock.system.text"
+            settings = {"isSendingEnter": False, "pastedText": val, "useCopyAndPaste": True}
+        elif kind == "hotkey":
+            hk = _linux_hotkey_to_sd(val)
+            if hk:
+                uuid_str = "com.hotspot.streamdock.system.hotkey"
+                settings = {"Coalesce": True, "Hotkeys": [hk], "hotkeyRadioButtonIndex": 0}
+        elif kind in ("app", "command"):
+            uuid_str = "com.hotspot.streamdock.system.open"
+            settings = {"path": val}
+        elif kind == "sequence":
+            uuid_str = "com.hotspot.streamdock.multiactions.routine"
+            settings = {"cycleDelay": 100, "cycleMode": 0, "cycleNumber": 1, "enablingCycle": False}
+            steps = []
+            for line in val.splitlines():
+                line = line.strip()
+                if not line or ":" not in line:
+                    continue
+                sk, _, sv = line.partition(":")
+                sk, sv = sk.strip().lower(), sv.strip()
+                if sk == "hotkey":
+                    hk = _linux_hotkey_to_sd(sv)
+                    if hk:
+                        steps.append({"UUID": "com.hotspot.streamdock.system.hotkey", "Settings": {"Hotkeys": [hk]}})
+                elif sk == "text":
+                    steps.append({"UUID": "com.hotspot.streamdock.system.text", "Settings": {"pastedText": sv}})
+                elif sk == "url":
+                    steps.append({"UUID": "com.hotspot.streamdock.system.website", "Settings": {"path": sv}})
+                elif sk in ("app", "cmd", "command"):
+                    steps.append({"UUID": "com.hotspot.streamdock.system.open", "Settings": {"path": sv}})
+                elif sk in ("delay", "wait") and sv.isdigit():
+                    steps.append({"UUID": "com.hotspot.streamdock.multiactions.delay", "Settings": {"delay": int(sv)}})
+            sub_actions = [{"Actions": steps}]
+
+        if not uuid_str:
+            continue
+        act_obj = {
+            "Controller": "Keypad",
+            "Settings": settings,
+            "State": 0,
+            "States": [state],
+            "UUID": uuid_str,
+        }
+        if sub_actions is not None:
+            act_obj["Actions"] = sub_actions
+        actions[f"{col},{row}"] = act_obj
+    return actions
+
+
+def export_scene(scene, path, all_scenes=None):
+    """Export a scene (and its child folders) to MiraBox JSON or StreamDock .SDProfile."""
+    dest = Path(path)
+    scene_name = str(scene.get("name") or dest.stem).strip() or "escena"
+    children = _collect_scene_children(scene_name, all_scenes)
+    ext = dest.suffix.lower()
+
+    if ext in (".sdprofile", ".streamdeckprofile"):
+        folder_uuid_map = {cname: f"{uuid.uuid4().hex.upper()}.sdProfile" for cname in children}
+        icon_cache = {}
+        pages = scene.get("pages") or [{"name": "Página 1", "keys": {}}]
+        page_uuids = [f"{uuid.uuid4().hex.upper()}.sdProfile" for _ in pages]
+
+        with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for idx in range(1, len(pages)):
+                p_uuid = page_uuids[idx]
+                p_prefix = f"profiles/{p_uuid}/"
+                p_actions = _page_to_sd_actions(pages[idx], zf, p_prefix, folder_uuid_map, icon_cache)
+                zf.writestr(f"{p_prefix}manifest.json", json.dumps({
+                    "Actions": p_actions,
+                    "Name": pages[idx].get("name", f"Página {idx + 1}"),
+                    "Version": "1.0",
+                }, ensure_ascii=False, indent=2))
+
+            for cname, cdata in children.items():
+                f_uuid = folder_uuid_map[cname]
+                f_prefix = f"profiles/{f_uuid}/"
+                c_pages = cdata.get("pages") or [{"name": "Página 1", "keys": {}}]
+                c_actions = _page_to_sd_actions(c_pages[0], zf, f_prefix, folder_uuid_map, icon_cache)
+                zf.writestr(f"{f_prefix}manifest.json", json.dumps({
+                    "Actions": c_actions,
+                    "Name": cname,
+                    "Version": "1.0",
+                }, ensure_ascii=False, indent=2))
+
+            root_actions = _page_to_sd_actions(pages[0], zf, "", folder_uuid_map, icon_cache)
+            root_manifest = {
+                "Actions": root_actions,
+                "AppIdentifier": scene.get("linked_app", "") or "",
+                "DeviceModel": "20GBA9901",
+                "Name": scene_name,
+                "Pages": {"Current": page_uuids[0], "Pages": page_uuids},
+                "Version": "1.0",
+            }
+            zf.writestr("manifest.json", json.dumps(root_manifest, ensure_ascii=False, indent=2))
+        return "sdprofile"
+
+    payload = {
+        "format": "mirabox-control-scene",
+        "version": 1,
+        "scene": scene,
+    }
+    if children:
+        payload["children"] = children
+    dest.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return "json"
