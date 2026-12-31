@@ -243,6 +243,140 @@ list.navigation-sidebar > row.section-header-row:hover {
     min-height: 26px;
     font-size: 12px;
 }
+
+/* Startup splash animation (pure GTK4 GPU-accelerated CSS, zero extra deps) */
+@keyframes splash-tile-in {
+    0%   { opacity: 0.0; transform: scale(0.84); }
+    100% { opacity: 1.0; transform: scale(1.0); }
+}
+@keyframes splash-led-on {
+    0%   { opacity: 0.25; transform: scale(0.5); box-shadow: 0 0 0 0 rgba(84, 169, 232, 0.0); }
+    65%  { opacity: 1.0; transform: scale(1.22); box-shadow: 0 0 12px 3px rgba(84, 169, 232, 0.65); }
+    100% { opacity: 1.0; transform: scale(1.0); box-shadow: 0 0 8px 1px rgba(84, 169, 232, 0.42); }
+}
+@keyframes splash-key-lit {
+    0%   { opacity: 0.22; transform: scale(0.58); box-shadow: 0 0 0 0 rgba(108, 183, 239, 0.0); }
+    60%  { opacity: 1.0; transform: scale(1.12); box-shadow: 0 0 10px 2px rgba(108, 183, 239, 0.55); }
+    100% { opacity: 1.0; transform: scale(1.0); box-shadow: 0 0 0 0 rgba(108, 183, 239, 0.0); }
+}
+@keyframes splash-key-dark {
+    0%   { opacity: 0.22; transform: scale(0.58); }
+    65%  { opacity: 1.0; transform: scale(1.08); }
+    100% { opacity: 1.0; transform: scale(1.0); }
+}
+@keyframes splash-sheen {
+    0%   { opacity: 0.0; transform: translateX(-160px) rotate(-25deg); }
+    35%  { opacity: 1.0; }
+    100% { opacity: 0.0; transform: translateX(180px) rotate(-25deg); }
+}
+@keyframes splash-text-up {
+    0%   { opacity: 0.0; transform: translateY(14px); }
+    100% { opacity: 1.0; transform: translateY(0px); }
+}
+@keyframes splash-bar-fill {
+    0%   { transform: translateX(-156px); }
+    100% { transform: translateX(0px); }
+}
+@keyframes splash-exit {
+    0%   { opacity: 1.0; }
+    100% { opacity: 0.0; }
+}
+@keyframes splash-content-exit {
+    0%   { transform: scale(1.0); }
+    100% { transform: scale(1.04); }
+}
+.splash-root {
+    background-color: #14161a;
+    background-image: radial-gradient(circle at 50% 44%, rgba(53, 132, 228, 0.22) 0%, rgba(53, 132, 228, 0.05) 38%, rgba(20, 22, 26, 0.0) 68%);
+}
+.splash-root.exiting {
+    animation: splash-exit 320ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+.splash-root.exiting .splash-stage {
+    animation: splash-content-exit 320ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+.splash-logo-tile {
+    background: linear-gradient(135deg, #2f353c 0%, #181a1d 100%);
+    border: 2px solid #3e444b;
+    border-radius: 30px;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+    min-width: 124px;
+    min-height: 124px;
+    animation: splash-tile-in 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.splash-led {
+    background-color: #54a9e8;
+    border-radius: 999px;
+    min-width: 10px;
+    min-height: 10px;
+    opacity: 0.25;
+    animation: splash-led-on 360ms cubic-bezier(0.22, 1, 0.36, 1) 90ms forwards;
+}
+.splash-key {
+    background: linear-gradient(180deg, #6cb7ef 0%, #3584e4 100%);
+    border-radius: 3.5px;
+    min-width: 14px;
+    min-height: 17px;
+    opacity: 0.22;
+    animation-name: splash-key-lit;
+    animation-duration: 340ms;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    animation-fill-mode: forwards;
+}
+.splash-key.dark {
+    background: #3e444b;
+    animation-name: splash-key-dark;
+}
+.splash-key.d0 { animation-delay: 80ms; }
+.splash-key.d1 { animation-delay: 135ms; }
+.splash-key.d2 { animation-delay: 190ms; }
+.splash-key.d3 { animation-delay: 245ms; }
+.splash-key.d4 { animation-delay: 300ms; }
+.splash-key.d5 { animation-delay: 355ms; }
+.splash-key.d6 { animation-delay: 410ms; }
+.splash-sheen {
+    background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.22) 50%, rgba(255,255,255,0) 100%);
+    min-width: 44px;
+    min-height: 220px;
+    opacity: 0.0;
+    animation: splash-sheen 480ms cubic-bezier(0.4, 0, 0.2, 1) 460ms forwards;
+}
+.splash-title {
+    font-size: 28px;
+    font-weight: 800;
+    color: #f4f6f9;
+    letter-spacing: -0.02em;
+    opacity: 0.0;
+    animation: splash-text-up 380ms cubic-bezier(0.22, 1, 0.36, 1) 180ms forwards;
+}
+.splash-subtitle {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: rgba(228, 230, 232, 0.56);
+    opacity: 0.0;
+    animation: splash-text-up 340ms cubic-bezier(0.22, 1, 0.36, 1) 340ms forwards;
+}
+@keyframes splash-fade-in {
+    0%   { opacity: 0.0; }
+    100% { opacity: 1.0; }
+}
+.splash-bar-track {
+    background-color: rgba(255, 255, 255, 0.10);
+    border-radius: 999px;
+    min-width: 156px;
+    min-height: 3px;
+    opacity: 0.0;
+    animation: splash-fade-in 260ms ease 180ms forwards;
+}
+.splash-bar-fill {
+    background: linear-gradient(90deg, #3584e4 0%, #78aeed 100%);
+    border-radius: 999px;
+    min-width: 156px;
+    min-height: 3px;
+    transform: translateX(-156px);
+    animation: splash-bar-fill 800ms cubic-bezier(0.4, 0, 0.2, 1) 120ms forwards;
+}
 """
 
 
@@ -314,6 +448,172 @@ def _clear_box(box):
             pass
 
 
+# ----------------------------------------------------------------------
+# Startup splash animation (native GTK4 widgets + GPU-accelerated CSS)
+# ----------------------------------------------------------------------
+SPLASH_HOLD_MS = 960
+SPLASH_EXIT_MS = 320
+_DARK_LOGO_KEYS = {(2, 0), (4, 1)}
+
+
+def _animations_enabled():
+    try:
+        settings = Gtk.Settings.get_default()
+        if settings is not None:
+            return bool(settings.get_property("gtk-enable-animations"))
+    except Exception:
+        pass
+    return True
+
+
+class SplashOverlay:
+    """Animated MiraBox Control logo + title splash using pure GTK4 CSS keyframes."""
+
+    def __init__(self, overlay, on_finished=None):
+        self._overlay = overlay
+        self._on_finished = on_finished
+        self._done = False
+        self._exit_timer = None
+        self._remove_timer = None
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        root.add_css_class("splash-root")
+        root.set_hexpand(True)
+        root.set_vexpand(True)
+        root.set_can_target(True)
+        root.set_focusable(True)
+
+        stage = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        stage.add_css_class("splash-stage")
+        stage.set_halign(Gtk.Align.CENTER)
+        stage.set_valign(Gtk.Align.CENTER)
+        stage.set_hexpand(True)
+        stage.set_vexpand(True)
+
+        # Animated hardware logo tile mirroring assets/mirabox-control.svg
+        tile_overlay = Gtk.Overlay()
+        tile_overlay.add_css_class("splash-logo-tile")
+        tile_overlay.set_halign(Gtk.Align.CENTER)
+        tile_overlay.set_valign(Gtk.Align.CENTER)
+        tile_overlay.set_overflow(Gtk.Overflow.HIDDEN)
+
+        tile_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        tile_inner.set_margin_top(16)
+        tile_inner.set_margin_bottom(18)
+        tile_inner.set_margin_start(15)
+        tile_inner.set_margin_end(15)
+        tile_inner.set_halign(Gtk.Align.CENTER)
+        tile_inner.set_valign(Gtk.Align.CENTER)
+
+        led_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        led = Gtk.Box()
+        led.add_css_class("splash-led")
+        led.set_halign(Gtk.Align.START)
+        led.set_margin_start(6)
+        led_row.append(led)
+        tile_inner.append(led_row)
+
+        grid = Gtk.Grid()
+        grid.set_column_spacing(5)
+        grid.set_row_spacing(6)
+        grid.set_halign(Gtk.Align.CENTER)
+        for row in range(3):
+            for col in range(5):
+                key = Gtk.Box()
+                key.add_css_class("splash-key")
+                key.add_css_class(f"d{col + row}")
+                if (col, row) in _DARK_LOGO_KEYS:
+                    key.add_css_class("dark")
+                grid.attach(key, col, row, 1, 1)
+        tile_inner.append(grid)
+        tile_overlay.set_child(tile_inner)
+
+        sheen = Gtk.Box()
+        sheen.add_css_class("splash-sheen")
+        sheen.set_can_target(False)
+        sheen.set_halign(Gtk.Align.CENTER)
+        sheen.set_valign(Gtk.Align.CENTER)
+        tile_overlay.add_overlay(sheen)
+
+        stage.append(tile_overlay)
+
+        # Title & subtitle
+        title = Gtk.Label(label=core.APP_NAME)
+        title.add_css_class("splash-title")
+        title.set_margin_top(26)
+        stage.append(title)
+
+        subtitle = Gtk.Label(label="HSV293S · STREAM DOCK 293S")
+        subtitle.add_css_class("splash-subtitle")
+        subtitle.set_margin_top(6)
+        stage.append(subtitle)
+
+        # Minimal loading bar
+        bar_track = Gtk.Box()
+        bar_track.add_css_class("splash-bar-track")
+        bar_track.set_halign(Gtk.Align.CENTER)
+        bar_track.set_margin_top(22)
+        bar_track.set_overflow(Gtk.Overflow.HIDDEN)
+
+        bar_fill = Gtk.Box()
+        bar_fill.add_css_class("splash-bar-fill")
+        bar_track.append(bar_fill)
+        stage.append(bar_track)
+
+        root.append(stage)
+        self.widget = root
+
+        # Click or any key skips the splash immediately
+        click = Gtk.GestureClick.new()
+        click.connect("pressed", lambda *_a: self.finish())
+        root.add_controller(click)
+
+        key_ctrl = Gtk.EventControllerKey.new()
+        key_ctrl.connect("key-pressed", lambda *_a: (self.finish() or True))
+        root.add_controller(key_ctrl)
+
+        self._overlay.add_overlay(root)
+        self._exit_timer = GLib.timeout_add(SPLASH_HOLD_MS, self._begin_exit)
+
+    def _begin_exit(self):
+        self._exit_timer = None
+        if self._done:
+            return False
+        self.widget.add_css_class("exiting")
+        self._remove_timer = GLib.timeout_add(SPLASH_EXIT_MS, self._complete)
+        return False
+
+    def _complete(self):
+        self._remove_timer = None
+        self.finish()
+        return False
+
+    def finish(self):
+        if self._done:
+            return
+        self._done = True
+        if self._exit_timer is not None:
+            try:
+                GLib.source_remove(self._exit_timer)
+            except Exception:
+                pass
+            self._exit_timer = None
+        if self._remove_timer is not None:
+            try:
+                GLib.source_remove(self._remove_timer)
+            except Exception:
+                pass
+            self._remove_timer = None
+        try:
+            self._overlay.remove_overlay(self.widget)
+        except Exception:
+            pass
+        if self._on_finished is not None:
+            cb = self._on_finished
+            self._on_finished = None
+            cb()
+
+
 class MiraBoxApp:
     def __init__(self, app):
         self.app = app
@@ -338,6 +638,8 @@ class MiraBoxApp:
         self._update_busy = False
         self._update_banner = None
         self._toast_overlay = None
+        self._splash_overlay = None
+        self._splash = None
         self._active_file_dialog = None
         self._status_text = "Listo"
         self._action_queue = queue.Queue()
@@ -424,8 +726,21 @@ class MiraBoxApp:
         self._toast_overlay.set_child(content_root)
         toolbar_view.set_content(self._toast_overlay)
 
-        win.set_content(toolbar_view)
+        self._splash_overlay = Gtk.Overlay()
+        self._splash_overlay.set_child(toolbar_view)
+        win.set_content(self._splash_overlay)
         win.connect("close-request", self._on_close)
+
+        show_splash = (
+            self.data["settings"].get("show_splash_animation", True)
+            and not self.data["settings"].get("start_minimized", False)
+            and _animations_enabled()
+        )
+        if show_splash:
+            self._splash = SplashOverlay(
+                self._splash_overlay,
+                on_finished=lambda: setattr(self, "_splash", None),
+            )
 
     def _build_header_bar(self):
         hb = Adw.HeaderBar()
@@ -2094,6 +2409,19 @@ class MiraBoxApp:
 
         sw_min.connect("notify::active", on_min_changed)
         g_general.add(sw_min)
+
+        sw_splash = Adw.SwitchRow(
+            title="Animación al iniciar",
+            subtitle="Muestra la animación del logo y título al abrir la aplicación",
+        )
+        sw_splash.set_active(bool(settings.get("show_splash_animation", True)))
+
+        def on_splash_changed(row, _p):
+            self.data["settings"]["show_splash_animation"] = row.get_active()
+            core.save_profile(self.data)
+
+        sw_splash.connect("notify::active", on_splash_changed)
+        g_general.add(sw_splash)
         page.add(g_general)
 
         # Group 2: Dispositivo
@@ -2805,6 +3133,8 @@ class MiraBoxApp:
     # close / shutdown
     # ------------------------------------------------------------------
     def _on_close(self, *_args):
+        if self._splash is not None:
+            self._splash.finish()
         self._close_device(restore_boot=True)
         return False
 
