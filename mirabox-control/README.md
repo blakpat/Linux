@@ -1,6 +1,13 @@
-# MiraBox Control
+# ⌨️ MiraBox Control
 
-Controlador de escritorio nativo (**GTK4 + libadwaita**) para **MiraBox HSV293S / Stream Dock 293S** (`5548:6670`) en Ubuntu. Sigue la organización documentada de StreamDock: barra superior, escenas, vista del dispositivo, biblioteca de funciones y propiedades de la tecla.
+[![Linux](https://img.shields.io/badge/Platform-Ubuntu%2024.04%20x86__64-orange?logo=ubuntu&logoColor=white)](https://github.com/blakpat/Linux)
+[![GTK4](https://img.shields.io/badge/UI-GTK4%20%2B%20Libadwaita%201.5-3584e4?logo=gnome&logoColor=white)](https://gnome.org)
+[![Wayland & X11](https://img.shields.io/badge/Session-Wayland%20%7C%20X11-2ec27e)](https://github.com/blakpat/Linux/tree/main/mirabox-control)
+[![Hardware](https://img.shields.io/badge/Hardware-HSV293S%20(5548%3A6670)-6f42c1)](https://github.com/blakpat/Linux/releases)
+[![Release](https://img.shields.io/github/v/release/blakpat/Linux?filter=mirabox-control-v*&label=Release&color=3584e4)](https://github.com/blakpat/Linux/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](../LICENSE)
+
+Controlador de escritorio nativo (**GTK4 + libadwaita 1.5**) para **MiraBox HSV293S / Stream Dock 293S** (`5548:6670`) en Linux. Sigue la organización documentada de StreamDock: barra superior, escenas, vista del dispositivo, biblioteca de funciones y propiedades de la tecla.
 
 ## Capturas de pantalla
 
@@ -22,6 +29,27 @@ Controlador de escritorio nativo (**GTK4 + libadwaita**) para **MiraBox HSV293S 
 <p align="center">
   <img src="assets/preview-flow.png" alt="MiraBox Control — Editor de secuencia de acciones" width="75%"/>
 </p>
+
+## Sistemas soportados
+
+| Sistema operativo / entorno | Arquitectura | Estado | Notas |
+| :--- | :---: | :---: | :--- |
+| **Ubuntu 24.04 LTS** (GNOME) | `x86_64` | ✅ Soportado | Paquete `.deb` oficial (Wayland y X11), probado con Python 3.12 y Libadwaita 1.5. |
+| **Derivadas de Ubuntu 24.04** (Linux Mint 22, Pop!_OS 24.04, etc.) | `x86_64` | ⚠️ Compatible | Compatible con el `.deb` si incluye Python 3.12 y Libadwaita ≥ 1.5 (no probado en CI). |
+| **Otras distros Linux** (Fedora, Arch, etc.) | `x86_64` | 🔧 Solo fuente | Sin paquete `.deb`; requiere GTK4, Libadwaita ≥ 1.5, Python ≥ 3.10 y `libhidapi`. |
+| **Ubuntu 22.04 LTS / Debian 12** | `x86_64` | ❌ No soportado | El paquete `.deb` requiere Python 3.12 y Libadwaita ≥ 1.5 (`Adw.PreferencesDialog` / `Adw.AlertDialog`). |
+| **Linux ARM64 (`aarch64`)** | `arm64` | ❌ No soportado | El binario `libtransport.so` incluido del SDK oficial es solo `linux-amd64`. |
+| **Windows / macOS** | — | ❌ No soportado | Aplicación nativa Linux. |
+
+### Compatibilidad por sesión gráfica
+
+| Acción | Wayland (GNOME) | X11 |
+| :--- | :---: | :---: |
+| Audio (`volumen`, `mute`, `mic`) | ✅ `wpctl` / `pactl` / `amixer` | ✅ `wpctl` / `pactl` / `amixer` / `xdotool` |
+| Multimedia (`play`, `next`, `prev`) | ✅ MPRIS D-Bus (o `playerctl`) | ✅ MPRIS D-Bus (o `playerctl` / `xdotool`) |
+| Captura interactiva | ✅ Portal XDG `Screenshot` | ✅ Portal XDG / `gnome-screenshot` |
+| Atajos y texto (`hotkey`, `text`) | ✅ Portal `RemoteDesktop` v2 (+ D-Bus directo GNOME) | ✅ `xdotool` |
+| Cambio automático por app activa | ⚠️ Solo ventanas XWayland (`xdotool`) | ✅ Completo |
 
 ## Requisitos
 
