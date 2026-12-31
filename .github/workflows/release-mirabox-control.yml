@@ -40,7 +40,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            dpkg desktop-file-utils python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
+            dpkg desktop-file-utils python3-gi python3-venv python3-pip gir1.2-gtk-4.0 gir1.2-adw-1
 
       - name: Run syntax, device-entry and import checks
         run: |
@@ -50,10 +50,15 @@ jobs:
             mirabox-control/app.py
           desktop-file-validate mirabox-control/packaging/mirabox-control.desktop
 
+      - name: Create venv and install Python dependencies
+        run: |
+          python3 -m venv --system-site-packages mirabox-control/.venv
+          mirabox-control/.venv/bin/pip install -r mirabox-control/requirements.txt
+
       - name: Import UI module (GTK4 present on runner)
         run: |
           cd mirabox-control
-          python3 -c "import gi; gi.require_version('Gtk','4.0'); gi.require_version('Adw','1'); import ui; print('ui import OK')"
+          .venv/bin/python -c "import gi; gi.require_version('Gtk','4.0'); gi.require_version('Adw','1'); import ui; print('ui import OK')"
 
       - name: Build .deb and SHA256SUMS.txt
         run: |
