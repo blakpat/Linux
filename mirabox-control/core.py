@@ -40,7 +40,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "MiraBox Control"
 APP_ROOT = Path(__file__).resolve().parent
-APP_VERSION_FALLBACK = "0.6.10"
+APP_VERSION_FALLBACK = "0.6.11"
 GITHUB_REPO = "blakpat/Linux"
 RELEASE_TAG_PREFIX = "mirabox-control-v"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
@@ -362,7 +362,7 @@ def repair_saved_presets(data):
 
 
 def key_default(i):
-    return {"label": f"Tecla {i}", "kind": "none", "value": "", "icon": ""}
+    return {"label": "", "kind": "none", "value": "", "icon": ""}
 
 
 def blank_scene(name="Default"):
@@ -538,15 +538,30 @@ def render_key(i, item, settings):
     }
     S = _SS
     W = H = 85 * S
-    image = Image.new("RGB", (W, H), "#15181d")
-    draw = ImageDraw.Draw(image)
+    kind = item.get("kind", "none")
+    raw_label = str(item.get("label") or "").strip()
+    is_default_label = (not raw_label) or bool(re.fullmatch(r"(?:tecla|key)\s+\d+", raw_label, re.IGNORECASE))
     icon_path = _resolve_icon_path(item.get("icon", ""))
+    has_icon = bool(icon_path and icon_path.is_file())
+    is_empty = (kind == "none") and not has_icon and is_default_label
+
+    bg_setting = str(settings.get("background_image", "") or "").strip()
+    bg_file = Path(bg_setting) if bg_setting else None
+
+    if is_empty and not (bg_file and bg_file.is_file()):
+        # Unassigned keys with no icon or custom title render pure black
+        # (matching an off physical LCD key) instead of a "Tecla X" placeholder.
+        canvas = Image.new("RGB", (85, 85), (0, 0, 0))
+        path = CONFIG_DIR / f"preview-{i}.jpg"
+        canvas.save(path, quality=92)
+        return path
+
+    image = Image.new("RGB", (W, H), "#000000" if is_empty else "#15181d")
+    draw = ImageDraw.Draw(image)
     icon_name = icon_path.stem.casefold() if icon_path else ""
     base, glow = palettes.get(icon_name, ("#20252d", "#596a7d"))
     top = tuple(int(base[n:n+2], 16) for n in (1, 3, 5))
     accent = tuple(int(glow[n:n+2], 16) for n in (1, 3, 5))
-    bg_setting = str(settings.get("background_image", "") or "").strip()
-    bg_file = Path(bg_setting) if bg_setting else None
     used_bg = False
     if bg_file and bg_file.is_file():
         try:
@@ -554,10 +569,16 @@ def render_key(i, item, settings):
             col, row = (i - 1) % 5, (i - 1) // 5
             crop = wall.crop((col * W, row * H, (col + 1) * W, (row + 1) * H))
             image.paste(crop, (0, 0))
-            draw.rounded_rectangle((4 * S, 3 * S, 81 * S, 63 * S), radius=13 * S, outline=tuple(round(c * 0.85) for c in accent), width=S)
+            if not is_empty:
+                draw.rounded_rectangle((4 * S, 3 * S, 81 * S, 63 * S), radius=13 * S, outline=tuple(round(c * 0.85) for c in accent), width=S)
             used_bg = True
         except Exception as exc:
             logging.warning("Background image ignored (%s): %s", bg_file, exc)
+    if is_empty and used_bg:
+        canvas = image.resize((85, 85), Image.Resampling.BOX)
+        path = CONFIG_DIR / f"preview-{i}.jpg"
+        canvas.save(path, quality=92)
+        return path
     if not used_bg:
         # Rounded inset with a subtle two-stop vertical gradient.
         for y in range(60 * S):
@@ -565,14 +586,14 @@ def render_key(i, item, settings):
             color = tuple(round(top[c] * (1 - t) + accent[c] * t * 0.62) for c in range(3))
             draw.line((4 * S, 3 * S + y, 81 * S, 3 * S + y), fill=color)
         draw.rounded_rectangle((4 * S, 3 * S, 81 * S, 63 * S), radius=13 * S, outline=tuple(round(c * 0.9) for c in accent), width=S)
-    if icon_path and icon_path.is_file():
+    if has_icon:
         try:
             icon = _recolored_icon(str(icon_path), icon_path.stat().st_mtime)
             image.paste(icon, ((W - icon.width) // 2, 8 * S + (49 * S - icon.height) // 2), icon)
         except Exception: pass
-    else:
+    elif not is_default_label:
         draw.rounded_rectangle((13 * S, 9 * S, 72 * S, 66 * S), radius=9 * S, fill="#30353a")
-        label = (item.get("label") or f"KEY {i}").strip()[:18]
+        label = raw_label[:18]
         rows = [label[n:n+9] for n in range(0, len(label), 9)][:2]
         for row_idx, row in enumerate(rows):
             row_font = font(10 * S, True)

@@ -1456,8 +1456,8 @@ class MiraBoxApp:
             image = Gtk.Image()
             image.set_pixel_size(84)
             tile.set_child(image)
-            label_tip = item.get("label") or f"Tecla {i}"
-            tile.set_tooltip_text(f"Tecla {i} · {label_tip}")
+            label_tip = (item.get("label") or "").strip()
+            tile.set_tooltip_text(f"Tecla {i} · {label_tip}" if label_tip else f"Tecla {i} · Vacía")
             try:
                 path = core.render_key(i, item, self.data["settings"])
                 image.set_from_file(str(path))
@@ -1470,7 +1470,10 @@ class MiraBoxApp:
             item = self.keys[str(self.selected_key)]
             kind = item.get("kind", "none")
             self.props_title.set_text(f"Tecla {self.selected_key}")
-            self.title_entry.set_text(item.get("label", ""))
+            raw_lbl = str(item.get("label", "") or "")
+            if kind == "none" and not item.get("icon") and re.fullmatch(r"(?:tecla|key)\s+\d+", raw_lbl.strip(), re.IGNORECASE):
+                raw_lbl = ""
+            self.title_entry.set_text(raw_lbl)
             self.value_entry.set_text(item.get("value", ""))
 
             idx = self._kind_list.index(kind) if kind in self._kind_list else 0
