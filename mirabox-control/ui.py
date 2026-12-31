@@ -675,6 +675,13 @@ class MiraBoxApp:
         header.append(pager)
 
         header.append(_icon_button("document-edit-symbolic", "Renombrar página", self._rename_page))
+        self.delete_page_btn = _icon_button(
+            "user-trash-symbolic",
+            "Eliminar página",
+            self._delete_page,
+            ["flat", "destructive-action"],
+        )
+        header.append(self.delete_page_btn)
         panel.append(header)
 
         # Centered hardware deck canvas
@@ -1025,6 +1032,8 @@ class MiraBoxApp:
                 btn.add_css_class("suggested-action")
             btn.connect("clicked", lambda *_a, n=idx: self._goto_page(n))
             self.page_pills.append(btn)
+        if getattr(self, "delete_page_btn", None) is not None:
+            self.delete_page_btn.set_sensitive(len(self.scene["pages"]) > 1)
 
     def _refresh_keys(self):
         for i, tile in self.tiles.items():
@@ -1338,6 +1347,8 @@ class MiraBoxApp:
             try:
                 if kind == "app":
                     core.open_app(value)
+                elif kind == "command":
+                    core.run_command(value)
                 elif kind == "url":
                     core.open_url(value)
                 elif kind == "text":
@@ -1614,7 +1625,7 @@ class MiraBoxApp:
         self._schedule_upload()
         if kind == "sequence":
             self._open_flow_dialog()
-        elif kind in ("app", "url", "hotkey", "text", "page_go", "scene"):
+        elif kind in ("app", "command", "url", "hotkey", "text", "page_go", "scene"):
             self.value_entry.grab_focus()
 
     def _choose_icon(self):
@@ -1769,6 +1780,32 @@ class MiraBoxApp:
         core.save_profile(self.data)
         self._refresh_all()
         self._toast("Página renombrada")
+
+    def _delete_page(self):
+        if len(self.scene["pages"]) < 2:
+            self._show_info("Página principal", "Cada escena debe tener al menos una página.")
+            return
+        name = self.page.get("name") or f"Página {self.scene['page'] + 1}"
+        if name.startswith("Page "):
+            name = f"Página {name[5:]}"
+        self._confirm(
+            "Eliminar página",
+            f"Se eliminará «{name}» y sus {KEYS} teclas.",
+            self._do_delete_page,
+            ok_text="Eliminar",
+            destructive=True,
+        )
+
+    def _do_delete_page(self):
+        pages = self.scene["pages"]
+        if len(pages) < 2:
+            return
+        idx = max(0, min(self.scene["page"], len(pages) - 1))
+        pages.pop(idx)
+        self.scene["page"] = max(0, min(idx, len(pages) - 1))
+        core.save_profile(self.data)
+        self._refresh_all()
+        self._toast("Página eliminada")
 
     def _goto_page(self, n):
         scene = self.scene
@@ -2029,6 +2066,50 @@ class MiraBoxApp:
 
         font_row.connect("notify::value", on_font_changed)
         g_style.add(font_row)
+
+        bg_path = str(settings.get("background_image", "") or "").strip()
+        bg_row = Adw.ActionRow(
+            title="Fondo general de teclas",
+            subtitle=Path(bg_path).name if bg_path and Path(bg_path).is_file() else "Ninguno (colores por icono)",
+        )
+        bg_btns = _box(horizontal=True, spacing=6)
+        bg_btns.set_valign(Gtk.Align.CENTER)
+        bg_clear_btn = _icon_button("edit-clear-symbolic", "Quitar fondo", lambda: None)
+        bg_clear_btn.set_visible(bool(bg_path and Path(bg_path).is_file()))
+
+        def clear_bg():
+            self.data["settings"]["background_image"] = ""
+            core.save_profile(self.data)
+            bg_row.set_subtitle("Ninguno (colores por icono)")
+            bg_clear_btn.set_visible(False)
+            self._refresh_keys()
+            self._schedule_upload()
+            self._toast("Fondo general quitado")
+
+        def choose_bg():
+            def apply_bg(path):
+                self.data["settings"]["background_image"] = path
+                core.save_profile(self.data)
+                bg_row.set_subtitle(Path(path).name)
+                bg_clear_btn.set_visible(True)
+                self._refresh_keys()
+                self._schedule_upload()
+                self._toast("Fondo general aplicado en las 15 teclas")
+
+            self._open_file_dialog(
+                "Seleccionar fondo general (5×3)",
+                apply_bg,
+                filter_name="Imágenes (PNG, JPG, WebP, BMP)",
+                patterns=["*.png", "*.PNG", "*.jpg", "*.JPG", "*.jpeg", "*.JPEG", "*.webp", "*.WEBP", "*.bmp", "*.BMP"],
+            )
+
+        bg_clear_btn.connect("clicked", lambda *_a: clear_bg())
+        bg_pick_btn = Gtk.Button(label="Elegir…")
+        bg_pick_btn.connect("clicked", lambda *_a: choose_bg())
+        bg_btns.append(bg_clear_btn)
+        bg_btns.append(bg_pick_btn)
+        bg_row.add_suffix(bg_btns)
+        g_style.add(bg_row)
         page.add(g_style)
 
         # Group 4: Datos y actualizaciones
@@ -2380,6 +2461,7 @@ class MiraBoxApp:
         chips = _box(horizontal=True, spacing=6)
         for lbl, tpl in (
             ("+ App", "app:firefox"),
+            ("+ Comando", "cmd:echo Hola"),
             ("+ URL", "url:https://ejemplo.com"),
             ("+ Atajo", "hotkey:ctrl+s"),
             ("+ Texto", "text:Hola"),
@@ -2518,7 +2600,7 @@ class MiraBoxApp:
         self._toast(f"«{label}» asignada a tecla {self.selected_key}")
         if kind == "sequence":
             self._open_flow_dialog()
-        elif kind in ("app", "url", "hotkey", "text", "page_go", "scene"):
+        elif kind in ("app", "command", "url", "hotkey", "text", "page_go", "scene"):
             self.value_entry.grab_focus()
 
     def _finalize_folder(self, name, item, label):

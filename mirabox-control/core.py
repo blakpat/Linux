@@ -37,7 +37,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "MiraBox Control"
 APP_ROOT = Path(__file__).resolve().parent
-APP_VERSION_FALLBACK = "0.6.2"
+APP_VERSION_FALLBACK = "0.6.3"
 GITHUB_REPO = "blakpat/Linux"
 RELEASE_TAG_PREFIX = "mirabox-control-v"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
@@ -70,6 +70,7 @@ FUNCTIONS = [
     ("Navegación", "Ir a página", "page_go"),
     ("Navegación", "Cambiar escena", "scene"),
     ("Sistema", "Abrir aplicación", "app"),
+    ("Sistema", "Ejecutar comando / script", "command"),
     ("Sistema", "Abrir sitio web", "url"),
     ("Sistema", "Atajo de teclado", "hotkey"),
     ("Sistema", "Escribir texto", "text"),
@@ -94,6 +95,7 @@ FUNCTION_ICONS = {
     "page_go": "go-jump-symbolic",
     "scene": "view-grid-symbolic",
     "app": "application-x-executable-symbolic",
+    "command": "utilities-terminal-symbolic",
     "url": "web-browser-symbolic",
     "hotkey": "input-keyboard-symbolic",
     "text": "insert-text-symbolic",
@@ -111,6 +113,7 @@ FUNCTION_ICONS = {
 VALUE_HINTS = {
     "none": "Sin parámetro",
     "app": "Comando o app (ej. obs, firefox)",
+    "command": "Comando bash o ruta a script.sh",
     "url": "https://ejemplo.com",
     "hotkey": "Combinación (ej. ctrl+shift+m)",
     "text": "Texto que se escribirá",
@@ -281,7 +284,7 @@ def blank_scene(name="Default"):
 
 
 def defaults():
-    return {"selected_scene": "Default", "scenes": {"Default": blank_scene()}, "settings": {"brightness": 80, "show_titles": True, "title_position": "Bottom", "font_size": 11, "start_on_login": False, "start_minimized": False, "auto_check_updates": True}}
+    return {"selected_scene": "Default", "scenes": {"Default": blank_scene()}, "settings": {"brightness": 80, "show_titles": True, "title_position": "Bottom", "font_size": 11, "start_on_login": False, "start_minimized": False, "auto_check_updates": True, "background_image": ""}}
 
 
 def normalize(data):
@@ -383,6 +386,26 @@ def get_preview_icon_path(icon_path):
     return out
 
 
+@lru_cache(maxsize=4)
+def _wallpaper_canvas(bg_path, mtime):
+    """Load, cover-crop to the 5x3 supersampled deck grid, and dim slightly for legibility."""
+    tw, th = 5 * 85 * _SS, 3 * 85 * _SS
+    img = Image.open(bg_path).convert("RGBA")
+    src_ratio = img.width / max(1, img.height)
+    dst_ratio = tw / th
+    if src_ratio > dst_ratio:
+        new_w = max(1, int(img.height * dst_ratio))
+        x0 = (img.width - new_w) // 2
+        img = img.crop((x0, 0, x0 + new_w, img.height))
+    else:
+        new_h = max(1, int(img.width / dst_ratio))
+        y0 = (img.height - new_h) // 2
+        img = img.crop((0, y0, img.width, y0 + new_h))
+    img = img.resize((tw, th), Image.Resampling.LANCZOS)
+    scrim = Image.new("RGBA", (tw, th), (16, 18, 22, 92))
+    return Image.alpha_composite(img, scrim).convert("RGB")
+
+
 def render_key(i, item, settings):
     """Render the 85x85 key art and write it to CONFIG_DIR/preview-<i>.jpg (quality=92).
 
@@ -432,14 +455,28 @@ def render_key(i, item, settings):
     icon_path = _resolve_icon_path(item.get("icon", ""))
     icon_name = icon_path.stem.casefold() if icon_path else ""
     base, glow = palettes.get(icon_name, ("#20252d", "#596a7d"))
-    # Rounded inset with a subtle two-stop vertical gradient.
     top = tuple(int(base[n:n+2], 16) for n in (1, 3, 5))
     accent = tuple(int(glow[n:n+2], 16) for n in (1, 3, 5))
-    for y in range(60 * S):
-        t = y / (60 * S - 1)
-        color = tuple(round(top[c] * (1 - t) + accent[c] * t * 0.62) for c in range(3))
-        draw.line((4 * S, 3 * S + y, 81 * S, 3 * S + y), fill=color)
-    draw.rounded_rectangle((4 * S, 3 * S, 81 * S, 63 * S), radius=13 * S, outline=tuple(round(c * 0.9) for c in accent), width=S)
+    bg_setting = str(settings.get("background_image", "") or "").strip()
+    bg_file = Path(bg_setting) if bg_setting else None
+    used_bg = False
+    if bg_file and bg_file.is_file():
+        try:
+            wall = _wallpaper_canvas(str(bg_file), bg_file.stat().st_mtime)
+            col, row = (i - 1) % 5, (i - 1) // 5
+            crop = wall.crop((col * W, row * H, (col + 1) * W, (row + 1) * H))
+            image.paste(crop, (0, 0))
+            draw.rounded_rectangle((4 * S, 3 * S, 81 * S, 63 * S), radius=13 * S, outline=tuple(round(c * 0.85) for c in accent), width=S)
+            used_bg = True
+        except Exception as exc:
+            logging.warning("Background image ignored (%s): %s", bg_file, exc)
+    if not used_bg:
+        # Rounded inset with a subtle two-stop vertical gradient.
+        for y in range(60 * S):
+            t = y / (60 * S - 1)
+            color = tuple(round(top[c] * (1 - t) + accent[c] * t * 0.62) for c in range(3))
+            draw.line((4 * S, 3 * S + y, 81 * S, 3 * S + y), fill=color)
+        draw.rounded_rectangle((4 * S, 3 * S, 81 * S, 63 * S), radius=13 * S, outline=tuple(round(c * 0.9) for c in accent), width=S)
     if icon_path and icon_path.is_file():
         try:
             icon = _recolored_icon(str(icon_path), icon_path.stat().st_mtime)
@@ -1074,6 +1111,26 @@ def open_app(value):
     )
 
 
+def run_command(value):
+    """Run a shell command or script (.sh) detached via bash -lc."""
+    raw = str(value or "").strip()
+    if not raw:
+        raise RuntimeError("Configura un comando o ruta a script en el campo Valor.")
+    expanded = os.path.expanduser(raw)
+    script_path = Path(expanded)
+    if script_path.is_file() and (script_path.suffix.lower() == ".sh" or not os.access(script_path, os.X_OK)):
+        cmd = ["bash", str(script_path)]
+    else:
+        cmd = ["bash", "-lc", raw]
+    subprocess.Popen(
+        cmd,
+        start_new_session=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
 def type_text(value):
     text = str(value or "")
     if not text:
@@ -1126,6 +1183,8 @@ def press_hotkey(value):
 def _run_step(kind, value):
     if kind == "app":
         open_app(value)
+    elif kind in ("cmd", "command", "shell"):
+        run_command(value)
     elif kind == "url":
         open_url(value)
     elif kind == "text":
@@ -1140,7 +1199,7 @@ def _run_step(kind, value):
         ms = max(0, min(30000, ms))
         time.sleep(ms / 1000.0)
     else:
-        raise ValueError(f"Tipo de paso desconocido: «{kind}». Usa app:, url:, hotkey:, text: o delay:.")
+        raise ValueError(f"Tipo de paso desconocido: «{kind}». Usa app:, cmd:, url:, hotkey:, text: o delay:.")
 
 
 def run_sequence(value):
