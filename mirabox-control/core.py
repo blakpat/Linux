@@ -40,7 +40,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "MiraBox Control"
 APP_ROOT = Path(__file__).resolve().parent
-APP_VERSION_FALLBACK = "0.6.14"
+APP_VERSION_FALLBACK = "0.6.15"
 GITHUB_REPO = "blakpat/Linux"
 RELEASE_TAG_PREFIX = "mirabox-control-v"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
@@ -425,6 +425,29 @@ def font(size, bold=False):
 _SS = 3  # supersample factor: render art at 3x, BOX-downscale to 85x85
 
 
+def _is_asset_icon(icon_path):
+    if not icon_path:
+        return False
+    try:
+        return Path(icon_path).resolve().parent == ASSET_DIR.resolve()
+    except OSError:
+        return False
+
+
+def _fit_cover(img, tw, th):
+    src_ratio = img.width / max(1, img.height)
+    dst_ratio = tw / max(1, th)
+    if src_ratio > dst_ratio:
+        new_w = max(1, int(img.height * dst_ratio))
+        x0 = (img.width - new_w) // 2
+        img = img.crop((x0, 0, x0 + new_w, img.height))
+    else:
+        new_h = max(1, int(img.width / dst_ratio))
+        y0 = (img.height - new_h) // 2
+        img = img.crop((0, y0, img.width, y0 + new_h))
+    return img.resize((tw, th), Image.Resampling.LANCZOS)
+
+
 @lru_cache(maxsize=64)
 def _recolored_icon(icon_path, mtime):
     """Open the icon and thumbnail to 48*SS px.
@@ -436,11 +459,7 @@ def _recolored_icon(icon_path, mtime):
     src = Path(icon_path)
     icon = Image.open(src).convert("RGBA")
     icon.thumbnail((48 * _SS, 48 * _SS), Image.Resampling.LANCZOS)
-    try:
-        is_bundled = src.resolve().parent == ASSET_DIR.resolve()
-    except OSError:
-        is_bundled = False
-    if is_bundled:
+    if _is_asset_icon(src):
         pixels = icon.load()
         for py in range(icon.height):
             for px in range(icon.width):
@@ -565,6 +584,8 @@ def render_key(i, item, settings):
     image = Image.new("RGB", (W, H), "#000000" if is_empty else "#15181d")
     draw = ImageDraw.Draw(image)
     icon_name = icon_path.stem.casefold() if icon_path else ""
+    is_custom_icon = has_icon and not _is_asset_icon(icon_path)
+    show_title_bar = bool(settings.get("show_titles", True) and has_icon and raw_label)
     base, glow = palettes.get(icon_name, ("#20252d", "#596a7d"))
     top = tuple(int(base[n:n+2], 16) for n in (1, 3, 5))
     accent = tuple(int(glow[n:n+2], 16) for n in (1, 3, 5))
@@ -575,7 +596,7 @@ def render_key(i, item, settings):
             col, row = (i - 1) % 5, (i - 1) // 5
             crop = wall.crop((col * W, row * H, (col + 1) * W, (row + 1) * H))
             image.paste(crop, (0, 0))
-            if not is_empty:
+            if not is_empty and not is_custom_icon:
                 draw.rounded_rectangle((4 * S, 3 * S, 81 * S, 63 * S), radius=13 * S, outline=tuple(round(c * 0.85) for c in accent), width=S)
             used_bg = True
         except Exception as exc:
@@ -585,33 +606,71 @@ def render_key(i, item, settings):
         path = CONFIG_DIR / f"preview-{i}.jpg"
         canvas.save(path, quality=92)
         return path
-    if not used_bg:
-        # Rounded inset with a subtle two-stop vertical gradient.
-        for y in range(60 * S):
-            t = y / (60 * S - 1)
-            color = tuple(round(top[c] * (1 - t) + accent[c] * t * 0.62) for c in range(3))
-            draw.line((4 * S, 3 * S + y, 81 * S, 3 * S + y), fill=color)
-        draw.rounded_rectangle((4 * S, 3 * S, 81 * S, 63 * S), radius=13 * S, outline=tuple(round(c * 0.9) for c in accent), width=S)
-    if has_icon:
+
+    if is_custom_icon:
+        # User/imported artwork fills the button cleanly without the gray inset box.
         try:
-            icon = _recolored_icon(str(icon_path), icon_path.stat().st_mtime)
-            image.paste(icon, ((W - icon.width) // 2, 8 * S + (49 * S - icon.height) // 2), icon)
-        except Exception: pass
-    elif not is_default_label:
-        draw.rounded_rectangle((13 * S, 9 * S, 72 * S, 66 * S), radius=9 * S, fill="#30353a")
-        label = raw_label[:18]
-        rows = [label[n:n+9] for n in range(0, len(label), 9)][:2]
-        for row_idx, row in enumerate(rows):
-            row_font = font(10 * S, True)
-            box = draw.textbbox((0, 0), row, font=row_font)
-            draw.text(((W - (box[2] - box[0])) / 2, 29 * S + row_idx * 13 * S), row, font=row_font, fill="#f2f2f2")
-    if settings.get("show_titles", True) and item.get("icon"):
-        top = settings.get("title_position", "Bottom") == "Top"
-        draw.rectangle((0, 0, W, 20 * S) if top else (0, 62 * S, W, H), fill="#111315")
-        title = item.get("label", "")[:16]
+            raw_icon = Image.open(icon_path).convert("RGBA")
+            a_min, _a_max = raw_icon.getchannel("A").getextrema()
+            if a_min >= 250:
+                # Full-square opaque artwork: cover the entire 85x85 key edge-to-edge.
+                full = _fit_cover(raw_icon, W, H)
+                image.paste(full, (0, 0))
+            else:
+                # Transparent custom icon: place larger directly on dark surface or wallpaper.
+                if not used_bg:
+                    image = Image.new("RGB", (W, H), "#0c0e12")
+                    draw = ImageDraw.Draw(image)
+                if show_title_bar:
+                    max_side = 58 * S
+                    raw_icon.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+                    y_off = 22 * S if settings.get("title_position", "Bottom") == "Top" else 4 * S
+                    avail_h = 60 * S
+                else:
+                    max_side = 75 * S
+                    raw_icon.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+                    y_off = 0
+                    avail_h = H
+                image.paste(raw_icon, ((W - raw_icon.width) // 2, y_off + (avail_h - raw_icon.height) // 2), raw_icon)
+        except Exception:
+            pass
+    else:
+        if not used_bg:
+            # Rounded inset with a subtle two-stop vertical gradient for bundled marks.
+            for y in range(60 * S):
+                t = y / (60 * S - 1)
+                color = tuple(round(top[c] * (1 - t) + accent[c] * t * 0.62) for c in range(3))
+                draw.line((4 * S, 3 * S + y, 81 * S, 3 * S + y), fill=color)
+            draw.rounded_rectangle((4 * S, 3 * S, 81 * S, 63 * S), radius=13 * S, outline=tuple(round(c * 0.9) for c in accent), width=S)
+        if has_icon:
+            try:
+                icon = _recolored_icon(str(icon_path), icon_path.stat().st_mtime)
+                image.paste(icon, ((W - icon.width) // 2, 8 * S + (49 * S - icon.height) // 2), icon)
+            except Exception: pass
+        elif not is_default_label:
+            draw.rounded_rectangle((13 * S, 9 * S, 72 * S, 66 * S), radius=9 * S, fill="#30353a")
+            label = raw_label[:18]
+            rows = [label[n:n+9] for n in range(0, len(label), 9)][:2]
+            for row_idx, row in enumerate(rows):
+                row_font = font(10 * S, True)
+                box = draw.textbbox((0, 0), row, font=row_font)
+                draw.text(((W - (box[2] - box[0])) / 2, 29 * S + row_idx * 13 * S), row, font=row_font, fill="#f2f2f2")
+
+    if show_title_bar:
+        on_top = settings.get("title_position", "Bottom") == "Top"
+        if is_custom_icon:
+            overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            ov_draw = ImageDraw.Draw(overlay)
+            bar_box = (0, 0, W, 20 * S) if on_top else (0, 62 * S, W, H)
+            ov_draw.rectangle(bar_box, fill=(8, 10, 14, 182))
+            image = Image.alpha_composite(image.convert("RGBA"), overlay).convert("RGB")
+            draw = ImageDraw.Draw(image)
+        else:
+            draw.rectangle((0, 0, W, 20 * S) if on_top else (0, 62 * S, W, H), fill="#111315")
+        title = raw_label[:16]
         title_font = font(max(8, min(15, int(settings.get("font_size", 11)) - 2)) * S, True)
         bbox = draw.textbbox((0, 0), title, font=title_font)
-        y = 4 * S if top else 67 * S
+        y = 4 * S if on_top else 67 * S
         draw.text(((W - (bbox[2] - bbox[0])) / 2, y), title, font=title_font, fill="#f2f2f2")
     # Clip the whole art to a soft rounded-rectangle canvas so tile corners
     # are rounded (gradient rows are no longer hard-clipped to a rectangle).
@@ -619,7 +678,8 @@ def render_key(i, item, settings):
     mask = Image.new("L", (W, H), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), radius=13 * S, fill=255)
     art.putalpha(mask)
-    canvas = Image.alpha_composite(Image.new("RGBA", (W, H), (0x15, 0x18, 0x1d, 255)), art)
+    outer = (0, 0, 0, 255) if is_custom_icon else (0x15, 0x18, 0x1d, 255)
+    canvas = Image.alpha_composite(Image.new("RGBA", (W, H), outer), art)
     # StreamDock's model encoder owns the HSV293S rotation. Keep the artwork
     # upright here; pre-rotating it would make the physical key appear sideways.
     canvas = canvas.convert("RGB").resize((85, 85), Image.Resampling.BOX)
