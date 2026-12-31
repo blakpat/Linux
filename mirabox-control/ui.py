@@ -68,10 +68,13 @@ window { background-color: #181a1d; color: #e4e6e8; font-size: 13px; }
 .ghost-btn { background-color: transparent; color: #9ba1a8; border: none; border-radius: 9px; padding: 7px 12px; font-size: 12px; font-weight: 600; }
 .ghost-btn:hover { background-color: #272a2e; color: #e4e6e8; }
 
-.panel { background-color: #202327; border: 1px solid #34383d; border-radius: 16px; }
+.panel { background-color: #202327; border: 1px solid #34383d; border-radius: 16px; padding: 14px; }
 .section-label { font-size: 10px; font-weight: 700; color: #7f8991; letter-spacing: 0.11em; }
 .page-chip { background-color: #272a2e; color: #9ba1a8; border-radius: 999px; padding: 3px 11px; font-size: 10px; font-weight: 700; }
 .chip-usb { background-color: #31506a; color: #cfe4ff; border-radius: 999px; padding: 3px 10px; font-size: 9px; font-weight: 700; letter-spacing: 0.06em; }
+.device-card { background-color: #272a2e; border: 1px solid #34383d; border-radius: 12px; padding: 10px 12px; }
+.tile-title { color: #f2f2f2; font-size: 12px; font-weight: 700; letter-spacing: 0; }
+.settings-check { color: #e4e6e8; font-size: 13px; }
 .pill { background-color: #272a2e; color: #9ba1a8; border-radius: 999px; padding: 3px 10px; font-size: 10px; font-weight: 600; min-width: 22px; min-height: 22px; }
 .pill.active { background-color: #54a9e8; color: #0c1b2a; }
 .primary { background-color: #54a9e8; color: #0c1b2a; border: none; border-radius: 9px; padding: 9px 16px; font-weight: 700; font-size: 12px; }
@@ -86,7 +89,7 @@ window { background-color: #181a1d; color: #e4e6e8; font-size: 13px; }
 
 .scene-row { background-color: transparent; border-radius: 10px; padding: 10px 12px; font-size: 12px; font-weight: 600; color: #9ba1a8; border: 1px solid transparent; }
 .scene-row:hover { background-color: #272a2e; }
-.scene-row.selected { background-color: rgba(84,169,232,0.17); border-color: rgba(84,169,232,0.45); color: #54a9e8; }
+.scene-row:selected { background-color: rgba(84,169,232,0.17); border-color: rgba(84,169,232,0.45); color: #54a9e8; }
 .scene-dot { color: #54a9e8; font-size: 10px; }
 .scene-check { color: #54a9e8; font-size: 12px; font-weight: 700; }
 
@@ -97,11 +100,11 @@ window { background-color: #181a1d; color: #e4e6e8; font-size: 13px; }
 
 .lib-row { background-color: transparent; border-radius: 10px; padding: 8px 11px; border: 1px solid transparent; }
 .lib-row:hover { background-color: #272a2e; }
-.lib-row.selected { background-color: rgba(84,169,232,0.16); border-color: rgba(84,169,232,0.40); }
+.lib-row:selected { background-color: rgba(84,169,232,0.16); border-color: rgba(84,169,232,0.40); }
 .lib-group { color: #7f8991; font-size: 9px; font-weight: 700; letter-spacing: 0.09em; }
 .lib-label { color: #e4e6e8; font-size: 13px; font-weight: 600; }
 
-.prop-card { background-color: #202327; border: 1px solid #34383d; border-radius: 14px; }
+.prop-card { background-color: #202327; border: 1px solid #34383d; border-radius: 14px; padding: 14px; }
 .field-label { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; color: #7f8991; }
 .panel-heading { color: #9ba1a8; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; }
 entry { background-color: #272a2e; color: #e4e6e8; border: 1px solid #34383d; border-radius: 8px; padding: 8px 12px; font-size: 13px; }
@@ -124,10 +127,10 @@ drop-down:focus { border-color: #54a9e8; }
 .preview-label { color: #e4e6e8; font-size: 10px; font-weight: 600; }
 .preset-row { border-radius: 10px; padding: 10px 12px; border: 1px solid transparent; }
 .preset-row:hover { background-color: #272a2e; }
-.preset-row.selected { background-color: rgba(84,169,232,0.17); border-color: rgba(84,169,232,0.45); }
+.preset-row:selected { background-color: rgba(84,169,232,0.17); border-color: rgba(84,169,232,0.45); }
 .preset-name { color: #f2f2f2; font-size: 12px; font-weight: 700; }
 .preset-desc { color: #7f8991; font-size: 10px; }
-.req-chip, .tag-chip { background-color: #272a2e; border: 1px solid #3e444b; color: #b9c9d6; border-radius: 999px; padding: 3px 11px; font-size: 10px; font-weight: 600; }
+.req-chip { background-color: #272a2e; border: 1px solid #3e444b; color: #b9c9d6; border-radius: 999px; padding: 3px 11px; font-size: 10px; font-weight: 600; }
 button { border-radius: 9px; }
 toolbarbutton { background: transparent; border: 1px solid transparent; border-radius: 8px; color: #9ba1a8; padding: 7px 12px; font-size: 12px; font-weight: 600; }
 toolbarbutton:hover { background-color: #272a2e; color: #e4e6e8; }
@@ -144,7 +147,10 @@ PLAIN_FONT = "Cantarell, Inter, 'Segoe UI', sans-serif"
 
 def add_css():
     provider = Gtk.CssProvider()
-    provider.load_from_data(CSS_TEXT.encode("utf-8"))
+    if hasattr(provider, "load_from_string"):
+        provider.load_from_string(CSS_TEXT)
+    else:
+        provider.load_from_data(CSS_TEXT.encode("utf-8"))
     Gtk.StyleContext.add_provider_for_display(
         Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
     )
@@ -165,7 +171,9 @@ def _label(text, cls=None):
 
 
 def _heading_caps(text):
-    return _label(text, cls="section-label")
+    label = _label(text, cls="section-label")
+    label.set_xalign(0.0)
+    return label
 
 
 def _box(horizontal=False, spacing=0):
@@ -225,7 +233,7 @@ class MiraBoxApp:
         self._running = True
         self._build_window()
         self._refresh_all()
-        self.win.show()
+        self.win.present()
         GLib.timeout_add(120, self._drain_events)
         GLib.timeout_add(300, self._maybe_minimize)
         GLib.timeout_add(500, self._start_connect)
@@ -253,10 +261,10 @@ class MiraBoxApp:
     # window construction
     # ------------------------------------------------------------------
     def _build_window(self):
-        win = Adw.Window(application=self.app, title="StreamDock")
+        win = Adw.Window(application=self.app, title=core.APP_NAME)
         win.set_default_size(1360, 820)
         win.set_size_request(980, 620)
-        win.set_title("StreamDock")
+        win.set_title(core.APP_NAME)
         self.win = win
 
         root = _box()
@@ -311,7 +319,7 @@ class MiraBoxApp:
         dot.set_valign(Gtk.Align.CENTER)
         bar.append(dot)
 
-        bar.append(_label("StreamDock", cls="toolbar-title"))
+        bar.append(_label(core.APP_NAME, cls="toolbar-title"))
         bar.append(_label(DEVICE_LABEL + " ▾", cls="device-chip"))
 
         pill = _box(horizontal=True, spacing=6)
@@ -439,16 +447,8 @@ class MiraBoxApp:
     def _build_scenes_panel(self):
         panel = _box(spacing=10)
         panel.add_css_class("panel")
-        panel.set_margin_top(0)
-        panel.set_margin_start(0)
-        panel.set_margin_end(0)
-        panel.set_margin_bottom(0)
         panel.set_hexpand(False)
         panel.set_vexpand(True)
-        panel.set_margin_top(12)
-        panel.set_margin_start(12)
-        panel.set_margin_end(12)
-        panel.set_margin_bottom(12)
 
         head = _box(horizontal=True, spacing=10)
         head.append(_heading_caps("ESCENAS"))
@@ -484,19 +484,16 @@ class MiraBoxApp:
 
         panel.append(_heading_caps("DISPOSITIVO"))
         device_card = _box(spacing=4)
-        device_card.set_margin_start(10)
-        device_card.set_margin_end(10)
-        device_card.set_margin_bottom(6)
-        device_card.set_margin_top(4)
         device_card.add_css_class("device-card")
-        t = _label("MiraBox 293S", cls="section-label")
-        t.add_css_class("tile-title")
+        t = _label("MiraBox 293S", cls="tile-title")
         t.set_xalign(0.0)
         device_card.append(t)
         sub = _label(DEVICE_SUBTITLE, cls="help-caption")
         sub.set_xalign(0.0)
         device_card.append(sub)
-        device_card.append(_label("USB", cls="chip-usb"))
+        usb_chip = _label("USB", cls="chip-usb")
+        usb_chip.set_halign(Gtk.Align.START)
+        device_card.append(usb_chip)
         panel.append(device_card)
 
         panel.append(_heading_caps("CAMBIO AUTOMÁTICO"))
@@ -576,21 +573,15 @@ class MiraBoxApp:
         # deck
         deck_panel = _box(spacing=6)
         deck_panel.add_css_class("panel")
-        deck_panel.set_margin_bottom(0)
-        deck_panel.set_margin_top(10)
-        deck_panel.set_margin_bottom(10)
-        deck_panel.set_margin_start(6)
-        deck_panel.set_margin_end(6)
-        deck_panel.set_margin_bottom(8)
         deck_panel.set_hexpand(True)
         deck_panel.set_vexpand(True)
         self.deck = deck_panel
 
         inner = _box(spacing=8)
-        inner.set_margin_start(16)
-        inner.set_margin_end(16)
-        inner.set_margin_top(16)
-        inner.set_margin_bottom(16)
+        inner.set_margin_start(8)
+        inner.set_margin_end(8)
+        inner.set_margin_top(8)
+        inner.set_margin_bottom(8)
         inner.set_vexpand(True)
         inner.set_hexpand(False)
         inner.set_halign(Gtk.Align.CENTER)
@@ -628,15 +619,6 @@ class MiraBoxApp:
         # properties card
         self.props_card = _box(spacing=10)
         self.props_card.add_css_class("prop-card")
-        self.props_card.set_margin_top(0)
-        self.props_card.set_margin_bottom(0)
-        self.props_card.set_margin_start(0)
-        self.props_card.set_margin_end(0)
-        self.props_card.set_margin_top(6)
-        self.props_card.set_margin_bottom(8)
-        self.props_card.set_margin_start(6)
-        self.props_card.set_margin_end(6)
-        self.props_card.set_margin_bottom(10)
 
         head = _box(horizontal=True, spacing=10)
         self.props_title = Gtk.Label(label="PROPIEDADES · TECLA 1")
@@ -733,10 +715,6 @@ class MiraBoxApp:
     def _build_library_panel(self):
         panel = _box(spacing=10)
         panel.add_css_class("panel")
-        panel.set_margin_top(12)
-        panel.set_margin_start(12)
-        panel.set_margin_end(12)
-        panel.set_margin_bottom(12)
         panel.set_hexpand(False)
         panel.set_vexpand(True)
 
@@ -810,7 +788,6 @@ class MiraBoxApp:
             content.append(label_widget)
             row.set_child(content)
             row.set_tooltip_text(label)
-            row.add_css_class("lib-row")
             drag = Gtk.DragSource(actions=Gdk.DragAction.COPY)
             drag.connect("prepare", lambda *_a, g=group, l=label, k=kind: self._on_library_drag(g, l, k))
             row.add_controller(drag)
@@ -1101,6 +1078,7 @@ class MiraBoxApp:
                         "Actualización instalada",
                         "La nueva versión se ha instalado correctamente. ¿Quieres reiniciar MiraBox Control ahora?",
                         self._relaunch_app,
+                        ok_text="Reiniciar ahora",
                     )
                 elif kind == "update_error":
                     self._update_busy = False
@@ -1431,7 +1409,7 @@ class MiraBoxApp:
             self._show_info("Escena principal", "Debe quedar al menos una escena.")
             return
         name = self.data["selected_scene"]
-        self._confirm("Eliminar escena", f"¿Eliminar «{name}»?", self._do_delete_scene)
+        self._confirm("Eliminar escena", f"¿Eliminar «{name}»?", self._do_delete_scene, ok_text="Eliminar", destructive=True)
 
     def _do_delete_scene(self):
         name = self.data["selected_scene"]
@@ -1531,7 +1509,7 @@ class MiraBoxApp:
 
     def _reset_scene(self):
         name = self.data["selected_scene"]
-        self._confirm("Restablecer escena", f"¿Borrar páginas y teclas de «{name}»?", self._do_reset_scene)
+        self._confirm("Restablecer escena", f"¿Borrar páginas y teclas de «{name}»?", self._do_reset_scene, ok_text="Restablecer", destructive=True)
 
     def _do_reset_scene(self):
         name = self.data["selected_scene"]
@@ -1545,7 +1523,7 @@ class MiraBoxApp:
         self._set_status("Escena restablecida")
 
     def _reset_all(self):
-        self._confirm("Restablecer todo", "¿Borrar todas las escenas y configuraciones guardadas?", self._do_reset_all)
+        self._confirm("Restablecer todo", "¿Borrar todas las escenas y configuraciones guardadas?", self._do_reset_all, ok_text="Restablecer todo", destructive=True)
 
     def _do_reset_all(self):
         self.data = core.defaults()
@@ -1577,28 +1555,29 @@ class MiraBoxApp:
     # ------------------------------------------------------------------
     # config lifecycle / settings
     # ------------------------------------------------------------------
-    def _open_settings(self):
-        settings = self.data["settings"]
-        win = Gtk.Window(title="StreamDock · Ajustes")
-        win.set_default_size(520, 480)
-        win.set_size_request(520, 480)
+    def _make_dialog_window(self, title, width, height, min_w=None, min_h=None):
+        win = Adw.Window(title=title)
+        win.set_default_size(width, height)
+        if min_w is not None and min_h is not None:
+            win.set_size_request(min_w, min_h)
         win.set_transient_for(self.win)
         win.set_modal(True)
+        outer = _box()
+        header = Adw.HeaderBar()
+        header.set_title_widget(Adw.WindowTitle(title=title, subtitle=""))
+        outer.append(header)
+        win.set_content(outer)
+        return win, outer
+
+    def _open_settings(self):
+        settings = self.data["settings"]
+        win, outer = self._make_dialog_window(f"{core.APP_NAME} · Ajustes", 540, 560, 480, 460)
 
         shell = _box(spacing=14)
-        shell.set_margin_top(14)
-        shell.set_margin_bottom(14)
-        shell.set_margin_start(14)
-        shell.set_margin_end(14)
-        shell.set_margin_bottom(14)
-
-        header = _box(horizontal=True, spacing=10)
-        header.append(_label("Ajustes", cls="scene-heading"))
-        sp = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        sp.set_hexpand(True)
-        header.append(sp)
-        header.append(_button("Cerrar", win.destroy, cls="ghost-btn"))
-        shell.append(header)
+        shell.set_margin_top(16)
+        shell.set_margin_bottom(16)
+        shell.set_margin_start(18)
+        shell.set_margin_end(18)
 
         # === GENERAL ===
         shell.append(_heading_caps("GENERAL"))
@@ -1717,11 +1696,12 @@ class MiraBoxApp:
         shell.append(save_button)
 
         scrolled = Gtk.ScrolledWindow()
+        scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scrolled.set_vexpand(True)
         scrolled.set_hexpand(True)
         scrolled.set_child(shell)
-        win.set_child(scrolled)
-        win.show()
+        outer.append(scrolled)
+        win.present()
 
     def _save_settings(self, start_on_login, start_minimized, show_titles, title_position, font_size, auto_check_updates, win):
         self.data["settings"]["start_on_login"] = start_on_login
@@ -1757,6 +1737,7 @@ class MiraBoxApp:
                     "Escribir logo en el MiraBox",
                     "El logo se guarda en la memoria del dispositivo. Usa una imagen fija. ¿Continuar?",
                     lambda: self._write_boot_logo(path),
+                    ok_text="Escribir logo",
                 )
             except Exception:
                 pass
@@ -1784,10 +1765,7 @@ class MiraBoxApp:
     # presets dialog
     # ------------------------------------------------------------------
     def _open_presets(self):
-        win = Gtk.Window(title="Presets populares")
-        win.set_default_size(860, 620)
-        win.set_transient_for(self.win)
-        win.set_modal(True)
+        win, outer = self._make_dialog_window("Presets populares", 880, 620, 740, 500)
 
         shell = _box(spacing=10)
         shell.set_margin_top(14)
@@ -1797,11 +1775,12 @@ class MiraBoxApp:
         shell.set_hexpand(True)
         shell.set_vexpand(True)
 
-        shell.append(_label("Presets populares", cls="win-title"))
-        shell.append(_label(
+        desc_top = _label(
             "Elige una distribución de teclas. Se creará como una escena nueva y podrás editar cada acción después.",
             cls="help-caption",
-        ))
+        )
+        desc_top.set_xalign(0.0)
+        shell.append(desc_top)
 
         content = _box(horizontal=True, spacing=12)
         content.set_hexpand(True)
@@ -1809,29 +1788,26 @@ class MiraBoxApp:
 
         left = _box(spacing=6)
         left.add_css_class("panel")
-        left.set_size_request(300, -1)
+        left.set_size_request(280, -1)
         left.set_hexpand(False)
         left.set_vexpand(True)
-        left.set_margin_start(6)
-        left.set_margin_end(6)
-        left.set_margin_top(6)
-        left.set_margin_bottom(6)
         left.append(_heading_caps("CONFIGURACIONES"))
 
         preset_list = Gtk.ListBox()
         preset_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
         preset_list.set_hexpand(True)
         preset_list.set_vexpand(True)
-        left.append(preset_list)
+        preset_scroll = Gtk.ScrolledWindow()
+        preset_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        preset_scroll.set_hexpand(True)
+        preset_scroll.set_vexpand(True)
+        preset_scroll.set_child(preset_list)
+        left.append(preset_scroll)
 
         right = _box(spacing=8)
         right.add_css_class("panel")
         right.set_hexpand(True)
         right.set_vexpand(True)
-        right.set_margin_start(6)
-        right.set_margin_end(6)
-        right.set_margin_top(6)
-        right.set_margin_bottom(6)
 
         self._preset_title_widget = _label("", cls="win-title")
         self._preset_title_widget.set_xalign(0.0)
@@ -1913,8 +1889,8 @@ class MiraBoxApp:
             self._select_preset(0, preset_list)
         self._refresh_preset_view(0)
 
-        win.set_child(shell)
-        win.show()
+        outer.append(shell)
+        win.present()
 
     def _select_preset(self, index, listbox):
         for i, row in enumerate(list(self._iter_children(listbox))):
@@ -2006,10 +1982,7 @@ class MiraBoxApp:
     # ------------------------------------------------------------------
     def _open_flow_dialog(self):
         item = self.keys[str(self.selected_key)]
-        win = Gtk.Window(title="Operation Flow")
-        win.set_default_size(560, 430)
-        win.set_transient_for(self.win)
-        win.set_modal(True)
+        win, outer = self._make_dialog_window("Operation Flow", 560, 420)
 
         shell = _box(spacing=10)
         shell.set_margin_top(16)
@@ -2019,8 +1992,9 @@ class MiraBoxApp:
         shell.set_hexpand(True)
         shell.set_vexpand(True)
 
-        shell.append(_label("Operation Flow", cls="win-title"))
-        shell.append(_label("Una acción por línea: app:comando · url:https://… · hotkey:ctrl+s · text:mensaje", cls="help-caption"))
+        hint = _label("Una acción por línea: app:comando · url:https://… · hotkey:ctrl+s · text:mensaje", cls="help-caption")
+        hint.set_xalign(0.0)
+        shell.append(hint)
 
         buffer = Gtk.TextBuffer()
         buffer.set_text(item.get("value", ""))
@@ -2038,8 +2012,8 @@ class MiraBoxApp:
         buttons.append(_button("Guardar flujo", lambda: self._save_flow(buffer, win), cls="primary"))
         shell.append(buttons)
 
-        win.set_child(shell)
-        win.show()
+        outer.append(shell)
+        win.present()
 
     def _save_flow(self, buffer, win):
         value = buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter())
@@ -2058,45 +2032,41 @@ class MiraBoxApp:
     # modal dialogs
     # ------------------------------------------------------------------
     def _show_info(self, title, text):
-        win = Gtk.Window(title=title)
-        win.set_default_size(360, 180)
-        win.set_transient_for(self.win)
-        win.set_modal(True)
+        win, outer = self._make_dialog_window(title, 380, 180)
 
         shell = _box(spacing=14)
         shell.set_margin_top(16)
         shell.set_margin_bottom(16)
-        shell.set_margin_start(16)
-        shell.set_margin_end(16)
+        shell.set_margin_start(18)
+        shell.set_margin_end(18)
+        shell.set_vexpand(True)
 
-        shell.append(_label(title, cls="win-title"))
         msg = _label(text, cls="settings-note")
         msg.set_wrap(True)
         msg.set_xalign(0.0)
+        msg.set_vexpand(True)
         shell.append(msg)
 
         ok_button = _button("Aceptar", win.destroy, cls="primary")
         ok_button.set_halign(Gtk.Align.END)
         shell.append(ok_button)
-        win.set_child(shell)
-        win.show()
+        outer.append(shell)
+        win.present()
 
-    def _confirm(self, title, text, on_ok):
-        win = Gtk.Window(title=title)
-        win.set_default_size(400, 200)
-        win.set_transient_for(self.win)
-        win.set_modal(True)
+    def _confirm(self, title, text, on_ok, ok_text="Confirmar", destructive=False):
+        win, outer = self._make_dialog_window(title, 400, 190)
 
         shell = _box(spacing=14)
         shell.set_margin_top(16)
         shell.set_margin_bottom(16)
-        shell.set_margin_start(16)
-        shell.set_margin_end(16)
+        shell.set_margin_start(18)
+        shell.set_margin_end(18)
+        shell.set_vexpand(True)
 
-        shell.append(_label(title, cls="win-title"))
         msg = _label(text, cls="settings-note")
         msg.set_wrap(True)
         msg.set_xalign(0.0)
+        msg.set_vexpand(True)
         shell.append(msg)
 
         buttons = _box(horizontal=True, spacing=8)
@@ -2105,7 +2075,7 @@ class MiraBoxApp:
         sp.set_hexpand(True)
         buttons.append(sp)
 
-        ok = _button("Sí", lambda: None, cls="primary")
+        ok = _button(ok_text, lambda: None, cls="danger" if destructive else "primary")
 
         def do_ok():
             try:
@@ -2120,21 +2090,18 @@ class MiraBoxApp:
         ok.connect("clicked", lambda *_a: do_ok())
         buttons.append(ok)
         shell.append(buttons)
-        win.set_child(shell)
-        win.show()
+        outer.append(shell)
+        win.present()
 
     def _prompt(self, title, placeholder, initial, ok_text, on_ok):
-        win = Gtk.Window(title=title)
-        win.set_default_size(360, 190)
-        win.set_transient_for(self.win)
-        win.set_modal(True)
+        win, outer = self._make_dialog_window(title, 380, 180)
 
         shell = _box(spacing=12)
         shell.set_margin_top(16)
         shell.set_margin_bottom(16)
-        shell.set_margin_start(16)
-        shell.set_margin_end(16)
-        shell.append(_label(title, cls="win-title"))
+        shell.set_margin_start(18)
+        shell.set_margin_end(18)
+        shell.set_vexpand(True)
 
         entry = Gtk.Entry()
         entry.set_placeholder_text(placeholder)
@@ -2166,8 +2133,8 @@ class MiraBoxApp:
 
         entry.connect("activate", lambda *_a: do_ok())
 
-        win.set_child(shell)
-        win.show()
+        outer.append(shell)
+        win.present()
         GLib.timeout_add(100, lambda: entry.grab_focus() and False)
 
     # ------------------------------------------------------------------
