@@ -12,7 +12,7 @@ pip install -r requirements.txt
 packaging/build-deb.sh
 deactivate
 
-sudo apt install ./build/mirabox-control_0.5.1_amd64.deb
+sudo apt install ./build/mirabox-control_0.5.2_amd64.deb
 ```
 
 Al instalar:
