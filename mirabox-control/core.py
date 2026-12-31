@@ -197,7 +197,9 @@ def save_profile(data):
 def font(size, bold=False):
     options = (["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"] if bold else ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"])
     for path in options:
-        if Path(path).exists(): return ImageFont.truetype(path, size)
+        # Avoid HarfBuzz/Raqm inside vendored Pillow wheels clashing with GTK4's system libharfbuzz.
+        if Path(path).exists():
+            return ImageFont.truetype(path, size, layout_engine=ImageFont.Layout.BASIC)
     return ImageFont.load_default()
 
 

@@ -1,28 +1,88 @@
 # MiraBox Control
 
-Controlador de escritorio para MiraBox HSV293S / Stream Dock 293S (`5548:6670`) en Ubuntu. La interfaz es GTK4 + libadwaita y sigue la organización documentada de StreamDock: barra superior, escenas, vista del dispositivo, biblioteca de funciones y propiedades de la tecla.
+Controlador de escritorio nativo (**GTK4 + libadwaita**) para **MiraBox HSV293S / Stream Dock 293S** (`5548:6670`) en Ubuntu. Sigue la organización documentada de StreamDock: barra superior, escenas, vista del dispositivo, biblioteca de funciones y propiedades de la tecla.
 
-## Instalar en Ubuntu
+## Requisitos
 
-El paquete listo está en `build/mirabox-control_0.5.0_amd64.deb`. Instálalo con:
+- **Sistema operativo**: Ubuntu 24.04 LTS x86_64 (Python 3.12).
+- **Hardware**: MiraBox HSV293S / Stream Dock 293S conectado por USB (VID `5548`, PID `6670`).
+- **Dependencias de escritorio**: `gir1.2-gtk-4.0`, `gir1.2-adw-1`, `python3-gi`, `xdotool`, `libhidapi-libusb0` y `libusb-1.0-0` (APT las instala automáticamente al usar el `.deb`).
+
+## Instalación
+
+### Opción 1: Instalar desde GitHub Releases (recomendado)
+
+1. Ve a la página de **[Releases](https://github.com/blakpat/Linux/releases)** y busca la última versión `MiraBox Control vX.Y.Z`.
+2. Descarga `mirabox-control_X.Y.Z_amd64.deb` (y opcionalmente `SHA256SUMS.txt`).
+3. *(Opcional)* Verifica la integridad del paquete en la carpeta donde lo descargaste:
 
 ```bash
-sudo apt install ./build/mirabox-control_0.5.0_amd64.deb
+sha256sum -c SHA256SUMS.txt
 ```
 
-APT instala las dependencias de escritorio y el paquete añade la regla udev para el HSV293S. Desconecta y vuelve a conectar el MiraBox después de instalar. Abre **MiraBox Control** desde el menú de aplicaciones o con `mirabox-control`.
-
-## Construir el paquete
-
-En Ubuntu 24.04 x86_64 (Python 3.12), con gir1.2-gtk-4.0 y gir1.2-adw-1 instalados:
+4. Instala el paquete con APT:
 
 ```bash
-sudo apt install python3-venv gir1.2-gtk-4.0 gir1.2-adw-1 xdotool libhidapi-libusb0 libusb-1.0-0 dpkg-dev
+sudo apt install ./mirabox-control_X.Y.Z_amd64.deb
+```
+
+5. **Desconecta y vuelve a conectar** el cable USB del MiraBox para que Ubuntu aplique la regla `udev` de permisos (`5548:6670`).
+6. Abre **MiraBox Control** desde el menú de aplicaciones o ejecutando `mirabox-control`.
+
+> **¿Aún no ves una Release para la última versión?** Puedes compilar el `.deb` localmente con la Opción 2.
+
+### Opción 2: Compilar el paquete `.deb` desde el código fuente
+
+```bash
+git clone https://github.com/blakpat/Linux.git
+cd Linux/mirabox-control
+
+sudo apt update
+sudo apt install python3-venv python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 xdotool libhidapi-libusb0 libusb-1.0-0 dpkg-dev
+
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
 packaging/build-deb.sh
+deactivate
+
+sudo apt install ./build/mirabox-control_0.5.1_amd64.deb
 ```
+
+El archivo generado queda en `build/mirabox-control_<versión>_amd64.deb` (la carpeta `build/` no está en Git). Después de instalar, **desconecta y vuelve a conectar** el MiraBox.
+
+### Actualizar o reinstalar
+
+- **Nueva versión**: descarga o compila el nuevo `.deb` y ejecuta `sudo apt install ./mirabox-control_X.Y.Z_amd64.deb`. Tu perfil en `~/.config/mirabox-control/profile.json` se conserva.
+- **Misma versión (reinstalación)**: añade `--reinstall`:
+
+```bash
+sudo apt install --reinstall ./mirabox-control_0.5.1_amd64.deb
+```
+
+- **Comprobar la versión instalada**:
+
+```bash
+dpkg-query -W mirabox-control
+```
+
+### Desinstalar
+
+```bash
+sudo apt remove mirabox-control
+```
+
+Tu configuración se guarda en `~/.config/mirabox-control/`. Si también quieres borrarla:
+
+```bash
+rm -rf ~/.config/mirabox-control
+```
+
+### Solución de problemas
+
+- **No se detecta el dispositivo (`5548:6670`)**: comprueba que aparece en `lsusb | grep 5548:6670`, cierra cualquier otra app que use el MiraBox y desconecta/vuelve a conectar el USB para que aplique `/lib/udev/rules.d/99-mirabox.rules`.
+- **Ver logs de diagnóstico**: `~/.config/mirabox-control/app.log`.
+- **No aparecen los cambios tras actualizar**: cierra cualquier ventana/proceso previo de `mirabox-control` y verifica la versión con `dpkg-query -W mirabox-control`.
 
 ## Funciones implementadas
 

@@ -32,9 +32,9 @@ A curated collection of production-ready automation scripts, endpoint integratio
 - **Installation**: User-space installer (`./install.sh`, no `sudo` required) with CLI support (`--record`, `--toggle`, `--file`, `--background`).
 
 ### ⌨️ [MiraBox Control — Physical Key Controller](mirabox-control/)
-- **Path**: `mirabox-control/packaging/mirabox-control.desktop`
-- **Description**: Native GTK4 + Libadwaita desktop app for Ubuntu / GNOME that configures the MiraBox HSV293S / Stream Dock 293S (15 physical keys, VID `5548` / PID `6670`, USB). Scenes & pages, library of functions with drag-and-drop assignment, key properties, popular presets, brightness, boot logo and autostart.
-- **Installation**: `.deb` package (`packaging/build-deb.sh` → `sudo apt install ./build/mirabox-control_0.5.0_amd64.deb`).
+- **Path**: `mirabox-control/`
+- **Description**: Native GTK4 + Libadwaita desktop app for Ubuntu 24.04 x86_64 that configures the MiraBox HSV293S / Stream Dock 293S (15 physical keys, VID `5548` / PID `6670`, USB). Scenes & pages, library of functions with drag-and-drop assignment, key properties, popular presets, brightness, boot logo and autostart.
+- **Installation**: Download the `.deb` from [GitHub Releases](https://github.com/blakpat/Linux/releases) (`sudo apt install ./mirabox-control_*.deb`), or build it locally from source (see [`mirabox-control/README.md`](mirabox-control/README.md)).
 
 ---
 

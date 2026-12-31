@@ -36,12 +36,12 @@ install -m 644 "$ROOT/assets/mirabox-control.svg" "$BUILD/usr/share/icons/hicolo
 
 cat > "$BUILD/DEBIAN/control" <<'CONTROL'
 Package: mirabox-control
-Version: 0.5.0
+Version: 0.5.1
 Section: utils
 Priority: optional
 Architecture: amd64
 Maintainer: MiraBox Control contributors
-Depends: gir1.2-gtk-4.0, gir1.2-adw-1, python3 (>= 3.12), python3 (<< 3.13), xdotool, libhidapi-libusb0, libusb-1.0-0
+Depends: gir1.2-gtk-4.0, gir1.2-adw-1, python3-gi, python3 (>= 3.12), python3 (<< 3.13), xdotool, libhidapi-libusb0, libusb-1.0-0
 Description: Controlador de escritorio para MiraBox HSV293S
  Configura escenas, páginas, iconos y acciones para MiraBox Stream Dock 293S.
 CONTROL
@@ -60,5 +60,5 @@ exit 0
 POSTINST
 chmod 755 "$BUILD/DEBIAN/postinst"
 
-dpkg-deb --root-owner-group --build "$BUILD" "$ROOT/build/mirabox-control_0.5.0_amd64.deb"
-echo "Paquete creado: $ROOT/build/mirabox-control_0.5.0_amd64.deb"
+dpkg-deb --root-owner-group --build "$BUILD" "$ROOT/build/mirabox-control_0.5.1_amd64.deb"
+echo "Paquete creado: $ROOT/build/mirabox-control_0.5.1_amd64.deb"

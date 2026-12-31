@@ -87,11 +87,11 @@ jobs:
 
             ### Downloads
 
-            - **Debian / Ubuntu (`.deb`)**:
+            - **Debian / Ubuntu 24.04 x86_64 (`.deb`)**:
               ```bash
               sudo apt install ./mirabox-control_${{ steps.meta.outputs.version }}_amd64.deb
               ```
-              *(Requires the MiraBox to be connected; the package ships the udev rule for `5548:6670`.)*
+              *(Ships the udev rule for `5548:6670`; unplug and replug the MiraBox after installing so USB permissions apply.)*
 
             - **Verify checksums**: `sha256sum -c SHA256SUMS.txt`
           files: |
