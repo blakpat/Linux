@@ -40,7 +40,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "MiraBox Control"
 APP_ROOT = Path(__file__).resolve().parent
-APP_VERSION_FALLBACK = "0.6.13"
+APP_VERSION_FALLBACK = "0.6.14"
 GITHUB_REPO = "blakpat/Linux"
 RELEASE_TAG_PREFIX = "mirabox-control-v"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
@@ -427,20 +427,26 @@ _SS = 3  # supersample factor: render art at 3x, BOX-downscale to 85x85
 
 @lru_cache(maxsize=64)
 def _recolored_icon(icon_path, mtime):
-    """Open the icon, thumbnail to 48*SS px, recolor near-black marks for contrast.
+    """Open the icon and thumbnail to 48*SS px.
 
-    Cached on (path, file mtime) so repeated uploads don't re-scan pixels.
+    Only recolor near-black strokes on bundled icons (ASSET_DIR) so monochrome
+    official marks stay legible on dark tiles. User/imported icons keep their
+    original colors untouched (avoiding turning dark backgrounds or shadows white).
     """
-    icon = Image.open(icon_path).convert("RGBA")
+    src = Path(icon_path)
+    icon = Image.open(src).convert("RGBA")
     icon.thumbnail((48 * _SS, 48 * _SS), Image.Resampling.LANCZOS)
-    # Recolor near-black official marks for reliable contrast while
-    # preserving brand colors on the other supplied official marks.
-    pixels = icon.load()
-    for py in range(icon.height):
-        for px in range(icon.width):
-            r, g, b, a = pixels[px, py]
-            if a and max(r, g, b) < 70:
-                pixels[px, py] = (245, 247, 250, a)
+    try:
+        is_bundled = src.resolve().parent == ASSET_DIR.resolve()
+    except OSError:
+        is_bundled = False
+    if is_bundled:
+        pixels = icon.load()
+        for py in range(icon.height):
+            for px in range(icon.width):
+                r, g, b, a = pixels[px, py]
+                if a and max(r, g, b) < 70:
+                    pixels[px, py] = (245, 247, 250, a)
     return icon
 
 
@@ -464,7 +470,7 @@ def get_preview_icon_path(icon_path):
     cache_dir = CONFIG_DIR / "cache-icons"
     cache_dir.mkdir(parents=True, exist_ok=True)
     mtime = src.stat().st_mtime
-    digest = hashlib.sha1(f"{src.resolve()}|{mtime}".encode("utf-8")).hexdigest()[:16]
+    digest = hashlib.sha1(f"{src.resolve()}|{mtime}|v2".encode("utf-8")).hexdigest()[:16]
     out = cache_dir / f"{src.stem}-{digest}.png"
     if not out.is_file():
         icon = _recolored_icon(str(src), mtime)
