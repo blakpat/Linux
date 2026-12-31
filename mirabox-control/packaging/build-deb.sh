@@ -26,6 +26,7 @@ mkdir -p "$APP/vendor" "$BUILD/usr/bin" "$BUILD/usr/share/applications" "$BUILD/
 cp "$ROOT/app.py" "$APP/app.py"
 cp "$ROOT/ui.py" "$APP/ui.py"
 cp "$ROOT/core.py" "$APP/core.py"
+cp "$ROOT/i18n.py" "$APP/i18n.py"
 VERSION=$("$ROOT/.venv/bin/python" -c "import pathlib, tomllib; print(tomllib.loads(pathlib.Path('$ROOT/pyproject.toml').read_text(encoding='utf-8'))['project']['version'])")
 printf '%s\n' "$VERSION" > "$APP/VERSION"
 cp -a "$SITE/PIL" "$SITE/pillow.libs" "$SITE/pillow-"*.dist-info "$SITE/pyudev" "$SITE/pyudev-"*.dist-info "$SITE/StreamDock" "$SITE/streamdock-"*.dist-info "$APP/vendor/"
