@@ -220,6 +220,7 @@ class MiraBoxApp:
         self._update_label = None
         self._update_action_btn = None
         self._update_notes_btn = None
+        self._active_file_dialog = None
 
     # ------------------------------------------------------------------
     # application lifecycle
@@ -1309,27 +1310,136 @@ class MiraBoxApp:
         if kind in ("app", "url", "hotkey", "text", "page_go", "scene"):
             self.value_entry.grab_focus()
 
-    def _choose_icon(self):
+    def _make_file_filters(self, name, patterns):
+        store = Gio.ListStore.new(Gtk.FileFilter)
+        primary = Gtk.FileFilter()
+        primary.set_name(name)
+        for pat in patterns:
+            primary.add_pattern(pat)
+        store.append(primary)
+        all_files = Gtk.FileFilter()
+        all_files.set_name("Todos los archivos")
+        all_files.add_pattern("*")
+        store.append(all_files)
+        return store, primary
+
+    def _open_file_dialog(self, title, on_path, filter_name=None, patterns=None, initial_dir=None):
+        if hasattr(Gtk, "FileDialog"):
+            dlg = Gtk.FileDialog(title=title, modal=True)
+            if filter_name and patterns:
+                filters, default_filter = self._make_file_filters(filter_name, patterns)
+                dlg.set_filters(filters)
+                dlg.set_default_filter(default_filter)
+            if initial_dir and Path(initial_dir).is_dir():
+                dlg.set_initial_folder(Gio.File.new_for_path(str(initial_dir)))
+            self._active_file_dialog = dlg
+
+            def finish(dialog, result):
+                self._active_file_dialog = None
+                try:
+                    file = dialog.open_finish(result)
+                    if file is not None:
+                        path = file.get_path()
+                        if path:
+                            on_path(path)
+                except GLib.Error:
+                    # User cancelled the dialog.
+                    pass
+                except Exception as exc:
+                    logging.exception("File open failed: %s", exc)
+                    self._show_info("No se pudo abrir el archivo", str(exc))
+
+            dlg.open(self.win, None, finish)
+            return
+
+        dlg = Gtk.FileChooserNative(action=Gtk.FileChooserAction.OPEN)
+        dlg.set_title(title)
+        dlg.set_modal(True)
+        dlg.set_transient_for(self.win)
+        self._active_file_dialog = dlg
+
         def respond(widget, response):
+            self._active_file_dialog = None
+            if response != Gtk.ResponseType.ACCEPT:
+                return
             try:
                 file = widget.get_file()
                 if file is not None:
                     path = file.get_path()
                     if path:
-                        self.keys[str(self.selected_key)]["icon"] = path
-                        core.save_profile(self.data)
-                        self._refresh_keys()
-                        self._schedule_upload()
-                        self._set_status(f"icono asignado · tecla {self.selected_key}")
-            except Exception:
-                pass
+                        on_path(path)
+            except Exception as exc:
+                logging.exception("File open failed: %s", exc)
 
-        dlg = Gtk.FileChooserNative(action=Gtk.FileChooserAction.OPEN)
-        dlg.set_title("Seleccionar icono")
-        dlg.set_modal(True)
-        dlg.set_transient_for(self.win)
         dlg.connect("response", respond)
         dlg.show()
+
+    def _save_file_dialog(self, title, on_path, initial_name=None, filter_name=None, patterns=None):
+        if hasattr(Gtk, "FileDialog"):
+            dlg = Gtk.FileDialog(title=title, modal=True)
+            if initial_name:
+                dlg.set_initial_name(initial_name)
+            if filter_name and patterns:
+                filters, default_filter = self._make_file_filters(filter_name, patterns)
+                dlg.set_filters(filters)
+                dlg.set_default_filter(default_filter)
+            self._active_file_dialog = dlg
+
+            def finish(dialog, result):
+                self._active_file_dialog = None
+                try:
+                    file = dialog.save_finish(result)
+                    if file is not None:
+                        path = file.get_path()
+                        if path:
+                            on_path(path)
+                except GLib.Error:
+                    # User cancelled the dialog.
+                    pass
+                except Exception as exc:
+                    logging.exception("File save failed: %s", exc)
+                    self._show_info("No se pudo guardar el archivo", str(exc))
+
+            dlg.save(self.win, None, finish)
+            return
+
+        dlg = Gtk.FileChooserNative(action=Gtk.FileChooserAction.SAVE)
+        dlg.set_title(title)
+        dlg.set_modal(True)
+        dlg.set_transient_for(self.win)
+        self._active_file_dialog = dlg
+
+        def respond(widget, response):
+            self._active_file_dialog = None
+            if response != Gtk.ResponseType.ACCEPT:
+                return
+            try:
+                file = widget.get_file()
+                if file is not None:
+                    path = file.get_path()
+                    if path:
+                        on_path(path)
+            except Exception as exc:
+                logging.exception("File save failed: %s", exc)
+
+        dlg.connect("response", respond)
+        dlg.show()
+
+    def _choose_icon(self):
+        def apply_icon(path):
+            self.keys[str(self.selected_key)]["icon"] = path
+            core.save_profile(self.data)
+            self._refresh_keys()
+            self._schedule_upload()
+            self._set_status(f"Icono asignado · tecla {self.selected_key}")
+
+        self._open_file_dialog(
+            "Seleccionar icono",
+            apply_icon,
+            filter_name="Imágenes (PNG, JPG, WebP, GIF, BMP)",
+            patterns=["*.png", "*.PNG", "*.jpg", "*.JPG", "*.jpeg", "*.JPEG", "*.webp", "*.WEBP", "*.gif", "*.GIF", "*.bmp", "*.BMP"],
+            initial_dir=ASSET_DIR,
+        )
 
     def _copy_key(self):
         self._clipboard_key = json.loads(json.dumps(self.keys[str(self.selected_key)]))
@@ -1457,36 +1567,26 @@ class MiraBoxApp:
     # export / import / reset
     # ------------------------------------------------------------------
     def _export_scene(self):
-        def respond(widget, response):
+        def do_export(path):
             try:
-                file = widget.get_file()
-                if file is None:
-                    return
-                path = file.get_path()
-                if not path:
-                    return
                 scene = self.scene
                 Path(path).write_text(json.dumps(scene, ensure_ascii=False, indent=2), encoding="utf-8")
                 self._set_status("Escena exportada")
-            except Exception:
-                pass
+            except Exception as exc:
+                self._show_info("No se pudo exportar", str(exc))
 
-        dlg = Gtk.FileChooserNative(action=Gtk.FileChooserAction.SAVE)
-        dlg.set_title("Exportar escena")
-        dlg.set_modal(True)
-        dlg.set_transient_for(self.win)
-        dlg.connect("response", respond)
-        dlg.show()
+        safe_name = "".join(c if c.isalnum() or c in "-_ " else "_" for c in self.data["selected_scene"]).strip() or "escena"
+        self._save_file_dialog(
+            "Exportar escena",
+            do_export,
+            initial_name=f"{safe_name}.json",
+            filter_name="Archivos JSON",
+            patterns=["*.json", "*.JSON"],
+        )
 
     def _import_scene(self):
-        def respond(widget, response):
+        def do_import(path):
             try:
-                file = widget.get_file()
-                if file is None:
-                    return
-                path = file.get_path()
-                if not path:
-                    return
                 scene = json.loads(Path(path).read_text(encoding="utf-8"))
                 name = scene.get("name", Path(path).stem)
                 scene = core.normalize({"selected_scene": name, "scenes": {name: scene}})["scenes"][name]
@@ -1500,12 +1600,12 @@ class MiraBoxApp:
             except Exception as exc:
                 self._show_info("No se pudo importar", str(exc))
 
-        dlg = Gtk.FileChooserNative(action=Gtk.FileChooserAction.OPEN)
-        dlg.set_title("Importar escena")
-        dlg.set_modal(True)
-        dlg.set_transient_for(self.win)
-        dlg.connect("response", respond)
-        dlg.show()
+        self._open_file_dialog(
+            "Importar escena",
+            do_import,
+            filter_name="Archivos JSON",
+            patterns=["*.json", "*.JSON"],
+        )
 
     def _reset_scene(self):
         name = self.data["selected_scene"]
@@ -1725,29 +1825,20 @@ class MiraBoxApp:
             self._show_info("Dispositivo desconectado", "Conecta el MiraBox antes de cambiar el logo.")
             return
 
-        def respond(widget, response):
-            try:
-                file = widget.get_file()
-                if file is None:
-                    return
-                path = file.get_path()
-                if not path:
-                    return
-                self._confirm(
-                    "Escribir logo en el MiraBox",
-                    "El logo se guarda en la memoria del dispositivo. Usa una imagen fija. ¿Continuar?",
-                    lambda: self._write_boot_logo(path),
-                    ok_text="Escribir logo",
-                )
-            except Exception:
-                pass
+        def on_pick(path):
+            self._confirm(
+                "Escribir logo en el MiraBox",
+                "El logo se guarda en la memoria del dispositivo. Usa una imagen fija. ¿Continuar?",
+                lambda: self._write_boot_logo(path),
+                ok_text="Escribir logo",
+            )
 
-        dlg = Gtk.FileChooserNative(action=Gtk.FileChooserAction.OPEN)
-        dlg.set_title("Seleccionar logo de arranque")
-        dlg.set_modal(True)
-        dlg.set_transient_for(self.win)
-        dlg.connect("response", respond)
-        dlg.show()
+        self._open_file_dialog(
+            "Seleccionar logo de arranque",
+            on_pick,
+            filter_name="Imágenes (PNG, JPG, WebP, BMP)",
+            patterns=["*.png", "*.PNG", "*.jpg", "*.JPG", "*.jpeg", "*.JPEG", "*.webp", "*.WEBP", "*.bmp", "*.BMP"],
+        )
 
     def _write_boot_logo(self, path):
         if not self.device:
