@@ -273,10 +273,6 @@ list.navigation-sidebar > row.section-header-row:hover {
     0%   { opacity: 0.0; transform: translateY(14px); }
     100% { opacity: 1.0; transform: translateY(0px); }
 }
-@keyframes splash-bar-fill {
-    0%   { transform: translateX(-156px); }
-    100% { transform: translateX(0px); }
-}
 @keyframes splash-exit {
     0%   { opacity: 1.0; }
     100% { opacity: 0.0; }
@@ -288,12 +284,6 @@ list.navigation-sidebar > row.section-header-row:hover {
 .splash-root {
     background-color: #14161a;
     background-image: radial-gradient(circle at 50% 44%, rgba(53, 132, 228, 0.22) 0%, rgba(53, 132, 228, 0.05) 38%, rgba(20, 22, 26, 0.0) 68%);
-}
-.splash-root.exiting {
-    animation: splash-exit 320ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
-}
-.splash-root.exiting .splash-stage {
-    animation: splash-content-exit 320ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 .splash-logo-tile {
     background: linear-gradient(135deg, #2f353c 0%, #181a1d 100%);
@@ -327,19 +317,19 @@ list.navigation-sidebar > row.section-header-row:hover {
     background: #3e444b;
     animation-name: splash-key-dark;
 }
-.splash-key.d0 { animation-delay: 80ms; }
-.splash-key.d1 { animation-delay: 135ms; }
-.splash-key.d2 { animation-delay: 190ms; }
-.splash-key.d3 { animation-delay: 245ms; }
-.splash-key.d4 { animation-delay: 300ms; }
-.splash-key.d5 { animation-delay: 355ms; }
-.splash-key.d6 { animation-delay: 410ms; }
+.splash-key.d0 { animation-delay: 120ms; }
+.splash-key.d1 { animation-delay: 195ms; }
+.splash-key.d2 { animation-delay: 270ms; }
+.splash-key.d3 { animation-delay: 345ms; }
+.splash-key.d4 { animation-delay: 420ms; }
+.splash-key.d5 { animation-delay: 495ms; }
+.splash-key.d6 { animation-delay: 570ms; }
 .splash-sheen {
     background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.22) 50%, rgba(255,255,255,0) 100%);
     min-width: 44px;
     min-height: 220px;
     opacity: 0.0;
-    animation: splash-sheen 480ms cubic-bezier(0.4, 0, 0.2, 1) 460ms forwards;
+    animation: splash-sheen 650ms cubic-bezier(0.4, 0, 0.2, 1) 660ms forwards;
 }
 .splash-title {
     font-size: 28px;
@@ -347,7 +337,7 @@ list.navigation-sidebar > row.section-header-row:hover {
     color: #f4f6f9;
     letter-spacing: -0.02em;
     opacity: 0.0;
-    animation: splash-text-up 380ms cubic-bezier(0.22, 1, 0.36, 1) 180ms forwards;
+    animation: splash-text-up 440ms cubic-bezier(0.22, 1, 0.36, 1) 240ms forwards;
 }
 .splash-subtitle {
     font-size: 12px;
@@ -355,7 +345,7 @@ list.navigation-sidebar > row.section-header-row:hover {
     letter-spacing: 0.06em;
     color: rgba(228, 230, 232, 0.56);
     opacity: 0.0;
-    animation: splash-text-up 340ms cubic-bezier(0.22, 1, 0.36, 1) 340ms forwards;
+    animation: splash-text-up 380ms cubic-bezier(0.22, 1, 0.36, 1) 420ms forwards;
 }
 @keyframes splash-fade-in {
     0%   { opacity: 0.0; }
@@ -364,18 +354,35 @@ list.navigation-sidebar > row.section-header-row:hover {
 .splash-bar-track {
     background-color: rgba(255, 255, 255, 0.10);
     border-radius: 999px;
-    min-width: 156px;
+    min-width: 176px;
     min-height: 3px;
     opacity: 0.0;
-    animation: splash-fade-in 260ms ease 180ms forwards;
+    animation: splash-fade-in 300ms ease 260ms forwards;
+}
+@keyframes splash-bar-fill {
+    0%   { transform: translateX(-176px); }
+    100% { transform: translateX(0px); }
 }
 .splash-bar-fill {
     background: linear-gradient(90deg, #3584e4 0%, #78aeed 100%);
     border-radius: 999px;
-    min-width: 156px;
+    min-width: 176px;
     min-height: 3px;
-    transform: translateX(-156px);
-    animation: splash-bar-fill 800ms cubic-bezier(0.4, 0, 0.2, 1) 120ms forwards;
+    transform: translateX(-176px);
+    animation: splash-bar-fill 1950ms cubic-bezier(0.4, 0, 0.2, 1) 220ms forwards;
+}
+.splash-status {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: rgba(228, 230, 232, 0.62);
+    opacity: 0.0;
+    animation: splash-fade-in 320ms ease 360ms forwards;
+}
+.splash-root.exiting {
+    animation: splash-exit 420ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+.splash-root.exiting .splash-stage {
+    animation: splash-content-exit 420ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 """
 
@@ -451,8 +458,8 @@ def _clear_box(box):
 # ----------------------------------------------------------------------
 # Startup splash animation (native GTK4 widgets + GPU-accelerated CSS)
 # ----------------------------------------------------------------------
-SPLASH_HOLD_MS = 960
-SPLASH_EXIT_MS = 320
+SPLASH_HOLD_MS = 2200
+SPLASH_EXIT_MS = 420
 _DARK_LOGO_KEYS = {(2, 0), (4, 1)}
 
 
@@ -560,6 +567,11 @@ class SplashOverlay:
         bar_track.append(bar_fill)
         stage.append(bar_track)
 
+        self._status_label = Gtk.Label(label="Iniciando…")
+        self._status_label.add_css_class("splash-status")
+        self._status_label.set_margin_top(12)
+        stage.append(self._status_label)
+
         root.append(stage)
         self.widget = root
 
@@ -574,6 +586,10 @@ class SplashOverlay:
 
         self._overlay.add_overlay(root)
         self._exit_timer = GLib.timeout_add(SPLASH_HOLD_MS, self._begin_exit)
+
+    def set_status(self, text):
+        if not self._done and self._status_label is not None:
+            self._status_label.set_text(text)
 
     def _begin_exit(self):
         self._exit_timer = None
@@ -675,7 +691,7 @@ class MiraBoxApp:
         GLib.timeout_add(120, self._drain_events)
         GLib.timeout_add(300, self._maybe_minimize)
         GLib.timeout_add(200, self._start_connect)
-        GLib.timeout_add(3000, self._maybe_check_updates)
+        GLib.timeout_add(150, self._maybe_check_updates)
         GLib.timeout_add(5000, self._check_app_scene)
         GLib.timeout_add_seconds(6 * 3600, self._periodic_update_check)
         if not self._action_worker_started:
@@ -1649,6 +1665,14 @@ class MiraBoxApp:
                     self._set_status(payload)
                 elif kind == "update_available":
                     self._show_update_banner(payload)
+                    if self._splash is not None:
+                        self._splash.set_status(f"Nueva versión disponible: {payload['latest']}")
+                elif kind == "update_auto_none":
+                    if self._splash is not None:
+                        self._splash.set_status(f"Versión {core.get_app_version()} al día")
+                elif kind == "update_auto_failed":
+                    if self._splash is not None:
+                        self._splash.set_status("Conectando dispositivo…")
                 elif kind == "update_manual_none":
                     msg = f"MiraBox Control v{core.get_app_version()} está al día"
                     self._set_status(msg)
@@ -1681,7 +1705,11 @@ class MiraBoxApp:
     # ------------------------------------------------------------------
     def _maybe_check_updates(self):
         if self.data["settings"].get("auto_check_updates", True):
+            if self._splash is not None:
+                self._splash.set_status("Buscando actualizaciones…")
             self._start_update_check(manual=False)
+        elif self._splash is not None:
+            self._splash.set_status("Cargando perfil…")
         return False
 
     def _periodic_update_check(self):
@@ -1704,11 +1732,15 @@ class MiraBoxApp:
                 logging.warning("Update check error: %s", exc)
                 if manual:
                     self.events.put(("update_error", f"No se pudo comprobar si hay actualizaciones: {exc}"))
+                else:
+                    self.events.put(("update_auto_failed", None))
                 return
             if info is not None:
                 self.events.put(("update_available", info))
             elif manual:
                 self.events.put(("update_manual_none", None))
+            else:
+                self.events.put(("update_auto_none", None))
 
         threading.Thread(target=worker, daemon=True).start()
 
