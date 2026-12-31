@@ -1,9 +1,0 @@
-Package: mirabox-control
-Version: 0.4.5
-Section: utils
-Priority: optional
-Architecture: amd64
-Maintainer: MiraBox Control contributors
-Depends: python3 (>= 3.12), python3 (<< 3.13), python3-tk, xdotool, libhidapi-libusb0, libusb-1.0-0
-Description: Controlador de escritorio para MiraBox HSV293S
- Configura escenas, páginas, iconos y acciones para MiraBox Stream Dock 293S.
