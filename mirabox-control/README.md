@@ -95,7 +95,7 @@ pip install -r requirements.txt
 packaging/build-deb.sh
 deactivate
 
-sudo apt install ./build/mirabox-control_0.6.6_amd64.deb
+sudo apt install ./build/mirabox-control_0.6.7_amd64.deb
 ```
 
 El archivo generado queda en `build/mirabox-control_<versión>_amd64.deb` (la carpeta `build/` no está en Git). Después de instalar, **desconecta y vuelve a conectar** el MiraBox.
@@ -106,7 +106,7 @@ El archivo generado queda en `build/mirabox-control_<versión>_amd64.deb` (la ca
 - **Misma versión (reinstalación)**: añade `--reinstall`:
 
 ```bash
-sudo apt install --reinstall ./mirabox-control_0.6.6_amd64.deb
+sudo apt install --reinstall ./mirabox-control_0.6.7_amd64.deb
 ```
 
 - **Comprobar la versión instalada**:

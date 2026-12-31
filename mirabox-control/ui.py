@@ -48,6 +48,16 @@ TEENA_URL = "https://space.mirabox.net/"
 GUIDE_URL = "https://mirabox.net/blogs/tutorial/beginner-s-guide-introduction-to-the-streamdock-software-interface"
 
 CATEGORIES = ["Todas", "Navegación", "Sistema", "Multimedia", "Dispositivo", "Docker", "OBS Studio", "Git", "GNOME"]
+CATEGORY_ICONS = {
+    "Navegación": "view-grid-symbolic",
+    "Sistema": "applications-system-symbolic",
+    "Multimedia": "multimedia-player-symbolic",
+    "Dispositivo": "input-gaming-symbolic",
+    "Docker": "network-server-symbolic",
+    "OBS Studio": "camera-video-symbolic",
+    "Git": "emblem-synchronizing-symbolic",
+    "GNOME": "computer-symbolic",
+}
 NO_VALUE_KINDS = {
     "none", "page_prev", "page_next", "brightness_up", "brightness_down", "sleep",
     "media_play", "media_next", "media_prev", "volume_up", "volume_down",
@@ -78,11 +88,28 @@ list.navigation-sidebar {
 }
 list.navigation-sidebar > row.section-header-row {
     background-color: transparent;
-    padding: 10px 8px 4px 8px;
+    padding: 4px 2px 2px 2px;
     min-height: 0;
 }
 list.navigation-sidebar > row.section-header-row:hover {
     background-color: transparent;
+}
+.cat-header-btn {
+    padding: 6px 8px;
+    border-radius: 8px;
+    min-height: 28px;
+}
+.cat-header-btn:hover {
+    background-color: alpha(@view_fg_color, 0.06);
+}
+.cat-count {
+    background-color: alpha(@view_fg_color, 0.08);
+    color: alpha(@view_fg_color, 0.65);
+    border-radius: 999px;
+    padding: 0px 7px;
+    font-size: 10px;
+    font-weight: 700;
+    min-height: 16px;
 }
 .section-kicker {
     font-size: 11px;
@@ -306,6 +333,7 @@ class MiraBoxApp:
         self._scene_row_names = []
         self.visible_functions = []
         self._row_to_function = {}
+        self._expanded_groups = {"Navegación", "Sistema"}
         self._pending_update = None
         self._update_busy = False
         self._update_banner = None
@@ -869,6 +897,13 @@ class MiraBoxApp:
         panel.append(lib_scroll)
         return panel
 
+    def _toggle_category(self, group):
+        if group in self._expanded_groups:
+            self._expanded_groups.discard(group)
+        else:
+            self._expanded_groups.add(group)
+        self._fill_library()
+
     def _fill_library(self):
         _clear_listbox(self.library_list)
         self.visible_functions = []
@@ -877,66 +912,103 @@ class MiraBoxApp:
         cat_idx = self.category_dropdown.get_selected()
         category = CATEGORIES[cat_idx] if 0 <= cat_idx < len(CATEGORIES) else "Todas"
         query = self.function_search.get_text().strip().casefold()
+        force_expand = bool(query) or category != "Todas"
 
-        # Build unified catalog: base actions + predefined quick commands
+        # Build unified catalog grouped by category preserving declaration order
         entries = [
             (group, label, kind, None, None, FUNCTION_ICONS.get(kind, "application-x-executable-symbolic"))
             for group, label, kind in FUNCTIONS
         ] + list(QUICK_ACTIONS)
 
-        last_group = None
+        grouped = {}
         for entry in entries:
-            group, label, kind, default_value, icon_stem, sym_icon = entry
+            group, label, kind, default_value, _icon_stem, _sym_icon = entry
             if category != "Todas" and category != group:
                 continue
             if query and query not in f"{group} {label} {default_value or ''}".casefold():
                 continue
-            if group != last_group:
-                header_row = Gtk.ListBoxRow()
-                header_row.set_selectable(False)
-                header_row.set_activatable(False)
-                header_row.add_css_class("section-header-row")
-                header_row.set_child(_label(group.upper(), cls="section-kicker", xalign=0.0))
-                self.library_list.append(header_row)
-                last_group = group
+            grouped.setdefault(group, []).append(entry)
 
-            self.visible_functions.append(entry)
+        for group, items in grouped.items():
+            expanded = force_expand or (group in self._expanded_groups)
 
-            row = Gtk.ListBoxRow()
-            content = _box(horizontal=True, spacing=10)
-            content.set_margin_top(4)
-            content.set_margin_bottom(4)
-            content.set_margin_start(4)
-            content.set_margin_end(2)
+            header_row = Gtk.ListBoxRow()
+            header_row.set_selectable(False)
+            header_row.set_activatable(False)
+            header_row.add_css_class("section-header-row")
 
-            icon = Gtk.Image.new_from_icon_name(sym_icon)
-            icon.set_pixel_size(16)
-            icon.add_css_class("dim-label")
-            content.append(icon)
+            hdr_btn = Gtk.Button()
+            hdr_btn.add_css_class("flat")
+            hdr_btn.add_css_class("cat-header-btn")
+            hdr_btn.set_hexpand(True)
+            hdr_btn.set_tooltip_text(f"{'Ocultar' if expanded else 'Mostrar'} {group}")
 
-            lbl = _label(label, xalign=0.0)
-            lbl.set_hexpand(True)
-            lbl.set_ellipsize(3)
-            content.append(lbl)
+            hdr_box = _box(horizontal=True, spacing=8)
+            cat_icon = Gtk.Image.new_from_icon_name(CATEGORY_ICONS.get(group, "view-list-symbolic"))
+            cat_icon.set_pixel_size(14)
+            cat_icon.add_css_class("dim-label")
+            hdr_box.append(cat_icon)
 
-            add_btn = _icon_button(
-                "list-add-symbolic",
-                f"Asignar «{label}» a la tecla seleccionada",
-                lambda ent=entry: self._assign_function(*ent),
-            )
-            add_btn.set_opacity(0.7)
-            content.append(add_btn)
+            cat_lbl = _label(group.upper(), cls="section-kicker", xalign=0.0)
+            cat_lbl.set_hexpand(True)
+            hdr_box.append(cat_lbl)
 
-            row.set_child(content)
-            tip = f"{label} — {default_value}" if default_value else f"{label} — arrastra a una tecla o pulsa +"
-            row.set_tooltip_text(tip)
+            count_lbl = _label(str(len(items)), cls="cat-count")
+            count_lbl.set_valign(Gtk.Align.CENTER)
+            hdr_box.append(count_lbl)
 
-            drag = Gtk.DragSource(actions=Gdk.DragAction.COPY)
-            drag.connect("prepare", lambda *_a, ent=entry: self._on_library_drag(*ent))
-            row.add_controller(drag)
+            chev = Gtk.Image.new_from_icon_name("pan-down-symbolic" if expanded else "pan-end-symbolic")
+            chev.set_pixel_size(14)
+            chev.add_css_class("dim-label")
+            hdr_box.append(chev)
 
-            self._row_to_function[row] = entry
-            self.library_list.append(row)
+            hdr_btn.set_child(hdr_box)
+            hdr_btn.connect("clicked", lambda *_a, g=group: self._toggle_category(g))
+            header_row.set_child(hdr_btn)
+            self.library_list.append(header_row)
+
+            if not expanded:
+                continue
+
+            for entry in items:
+                _grp, label, kind, default_value, _icon_stem, sym_icon = entry
+                self.visible_functions.append(entry)
+
+                row = Gtk.ListBoxRow()
+                content = _box(horizontal=True, spacing=10)
+                content.set_margin_top(4)
+                content.set_margin_bottom(4)
+                content.set_margin_start(12)
+                content.set_margin_end(2)
+
+                icon = Gtk.Image.new_from_icon_name(sym_icon)
+                icon.set_pixel_size(16)
+                icon.add_css_class("dim-label")
+                content.append(icon)
+
+                lbl = _label(label, xalign=0.0)
+                lbl.set_hexpand(True)
+                lbl.set_ellipsize(3)
+                content.append(lbl)
+
+                add_btn = _icon_button(
+                    "list-add-symbolic",
+                    f"Asignar «{label}» a la tecla seleccionada",
+                    lambda ent=entry: self._assign_function(*ent),
+                )
+                add_btn.set_opacity(0.7)
+                content.append(add_btn)
+
+                row.set_child(content)
+                tip = f"{label} — {default_value}" if default_value else f"{label} — arrastra a una tecla o pulsa +"
+                row.set_tooltip_text(tip)
+
+                drag = Gtk.DragSource(actions=Gdk.DragAction.COPY)
+                drag.connect("prepare", lambda *_a, ent=entry: self._on_library_drag(*ent))
+                row.add_controller(drag)
+
+                self._row_to_function[row] = entry
+                self.library_list.append(row)
 
     def _on_library_drag(self, group, label, kind, default_value=None, icon_stem=None, sym_icon=None):
         self._drag_function = (group, label, kind, default_value, icon_stem, sym_icon)
