@@ -37,7 +37,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "MiraBox Control"
 APP_ROOT = Path(__file__).resolve().parent
-APP_VERSION_FALLBACK = "0.6.3"
+APP_VERSION_FALLBACK = "0.6.4"
 GITHUB_REPO = "blakpat/Linux"
 RELEASE_TAG_PREFIX = "mirabox-control-v"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
@@ -84,6 +84,7 @@ FUNCTIONS = [
     ("Multimedia", "Silenciar micrófono", "mic_mute"),
     ("Dispositivo", "Subir brillo", "brightness_up"),
     ("Dispositivo", "Bajar brillo", "brightness_down"),
+    ("Dispositivo", "Modo reposo (apagar luz)", "sleep"),
 ]
 CATALOG = {label: kind for _, label, kind in FUNCTIONS}
 FUNCTION_ICONS = {
@@ -109,6 +110,7 @@ FUNCTION_ICONS = {
     "mic_mute": "microphone-sensitivity-muted-symbolic",
     "brightness_up": "display-brightness-symbolic",
     "brightness_down": "display-brightness-symbolic",
+    "sleep": "weather-clear-night-symbolic",
 }
 VALUE_HINTS = {
     "none": "Sin parámetro",
@@ -284,7 +286,7 @@ def blank_scene(name="Default"):
 
 
 def defaults():
-    return {"selected_scene": "Default", "scenes": {"Default": blank_scene()}, "settings": {"brightness": 80, "show_titles": True, "title_position": "Bottom", "font_size": 11, "start_on_login": False, "start_minimized": False, "auto_check_updates": True, "background_image": ""}}
+    return {"selected_scene": "Default", "scenes": {"Default": blank_scene()}, "settings": {"brightness": 80, "show_titles": True, "title_position": "Bottom", "font_size": 11, "start_on_login": False, "start_minimized": False, "auto_check_updates": True, "background_image": "", "show_boot_logo_on_close": True}}
 
 
 def normalize(data):
@@ -635,6 +637,35 @@ def handle_device_event(event, tracker=None, callback=None):
     except Exception:
         logging.exception("Failed to decode key event")
         return None
+
+
+def close_device_clean(device, settings=None, restore_boot=True):
+    """Close device cleanly. When restore_boot is True and enabled in settings,
+    wakes the backlight, clears volatile key icons, and notifies disconnect so
+    the HSV293S displays its stored boot/standby logo with zero flash wear.
+    """
+    if device is None:
+        return
+    should_restore = bool(restore_boot and (settings or {}).get("show_boot_logo_on_close", True))
+    if should_restore:
+        try:
+            brightness = max(5, int((settings or {}).get("brightness", 80)))
+            if hasattr(device, "wakeScreen"):
+                device.wakeScreen()
+            if hasattr(device, "set_brightness"):
+                device.set_brightness(brightness)
+            if hasattr(device, "clearAllIcon"):
+                device.clearAllIcon()
+            if hasattr(device, "refresh"):
+                device.refresh()
+        except Exception as exc:
+            logging.warning("Failed to restore boot logo state on close: %s", exc)
+    try:
+        device.close(notify=should_restore)
+    except TypeError:
+        device.close()
+    except Exception as exc:
+        logging.warning("Error closing device: %s", exc)
 
 
 def boot_logo(device, path):

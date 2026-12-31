@@ -48,7 +48,7 @@ GUIDE_URL = "https://mirabox.net/blogs/tutorial/beginner-s-guide-introduction-to
 
 CATEGORIES = ["Todas", "Navegación", "Sistema", "Multimedia", "Dispositivo"]
 NO_VALUE_KINDS = {
-    "none", "page_prev", "page_next", "brightness_up", "brightness_down",
+    "none", "page_prev", "page_next", "brightness_up", "brightness_down", "sleep",
     "media_play", "media_next", "media_prev", "volume_up", "volume_down",
     "mute", "mic_mute",
 }
@@ -313,6 +313,7 @@ class MiraBoxApp:
         self._status_text = "Listo"
         self._action_queue = queue.Queue()
         self._action_worker_started = False
+        self._asleep = False
 
         # Ordered action list for Adw.ComboRow ("none" at index 0)
         self._kind_list = ["none", *[kind for _g, _l, kind in FUNCTIONS]]
@@ -342,7 +343,7 @@ class MiraBoxApp:
         self.win.present()
         GLib.timeout_add(120, self._drain_events)
         GLib.timeout_add(300, self._maybe_minimize)
-        GLib.timeout_add(500, self._start_connect)
+        GLib.timeout_add(200, self._start_connect)
         GLib.timeout_add(3000, self._maybe_check_updates)
         GLib.timeout_add(5000, self._check_app_scene)
         GLib.timeout_add_seconds(6 * 3600, self._periodic_update_check)
@@ -365,7 +366,7 @@ class MiraBoxApp:
     def _on_shutdown(self):
         self._running = False
         self._action_queue.put(None)
-        self._close_device()
+        self._close_device(restore_boot=True)
 
     # ------------------------------------------------------------------
     # main window (Adw.ApplicationWindow + ToolbarView + HeaderBar)
@@ -1127,17 +1128,46 @@ class MiraBoxApp:
     # ------------------------------------------------------------------
     # device
     # ------------------------------------------------------------------
-    def _close_device(self):
+    def _close_device(self, restore_boot=False):
         device = self.device
         self.device = None
+        self._asleep = False
         if device is not None:
+            core.close_device_clean(device, self.data.get("settings"), restore_boot=restore_boot)
+
+    def sleep_device(self):
+        """Turn off the LCD backlight while keeping the HID reader active so any tap wakes it."""
+        self._asleep = True
+        if self.device is not None:
             try:
-                device.close()
-            except Exception:
-                pass
+                self.device.set_brightness(0)
+            except Exception as exc:
+                logging.warning("Failed to enter sleep mode: %s", exc)
+        self._set_status("Modo reposo · pulsa cualquier tecla del MiraBox para encender")
+
+    def wake_device(self):
+        """Restore backlight brightness without running the action under the wake tap."""
+        was_asleep = self._asleep
+        self._asleep = False
+        if self.device is not None:
+            target_brightness = max(5, int(self.data["settings"].get("brightness", 80)))
+            try:
+                if hasattr(self.device, "wakeScreen"):
+                    self.device.wakeScreen()
+                self.device.set_brightness(target_brightness)
+            except Exception as exc:
+                logging.warning("Failed to wake device: %s", exc)
+        if was_asleep:
+            self._set_status("MiraBox encendido")
+            self._toast("MiraBox encendido", timeout=2)
 
     def _dispatcher(self, device, event):
         try:
+            if self._asleep:
+                visual = core.device_event_to_visual(event)
+                if visual is not None and self.tracker.allow(visual):
+                    self.events.put(("wake", visual))
+                return
             core.handle_device_event(
                 event,
                 tracker=self.tracker,
@@ -1148,7 +1178,7 @@ class MiraBoxApp:
 
     def _connect(self):
         try:
-            self._close_device()
+            self._close_device(restore_boot=False)
             device = core.connect(callback=self._dispatcher, settings=self.data["settings"])
             if device is None:
                 self.events.put(("status", "No se detectó HSV293S (5548:6670)."))
@@ -1207,6 +1237,8 @@ class MiraBoxApp:
                 kind, payload = self.events.get_nowait()
                 if kind == "run":
                     self.run_action(payload)
+                elif kind == "wake":
+                    self.wake_device()
                 elif kind == "action_ok":
                     self._set_status(payload)
                 elif kind == "action_error":
@@ -1319,7 +1351,7 @@ class MiraBoxApp:
         threading.Thread(target=worker, daemon=True).start()
 
     def _relaunch_app(self):
-        self._close_device()
+        self._close_device(restore_boot=False)
         if core.is_git_checkout():
             cmd = [sys.executable, str(core.APP_ROOT / "app.py")]
         else:
@@ -1427,9 +1459,16 @@ class MiraBoxApp:
                 self._select_scene_value(target)
                 self._set_status(f"Tecla {key} · {label}")
                 return
+            if kind == "sleep":
+                if self._asleep:
+                    self.wake_device()
+                else:
+                    self.sleep_device()
+                return
             if kind in ("brightness_up", "brightness_down"):
                 current = int(self.data["settings"].get("brightness", 80))
                 delta = 10 if kind == "brightness_up" else -10
+                self._asleep = False
                 self.set_brightness(core.change_brightness(current, delta))
                 return
 
@@ -2017,6 +2056,29 @@ class MiraBoxApp:
         logo_btn.connect("clicked", lambda *_a: self._change_boot_logo())
         logo_row.add_suffix(logo_btn)
         g_dev.add(logo_row)
+
+        sw_boot_close = Adw.SwitchRow(
+            title="Mostrar fondo de arranque al cerrar",
+            subtitle="Limpia las teclas y deja el logo de arranque visible al salir de la app",
+        )
+        sw_boot_close.set_active(bool(settings.get("show_boot_logo_on_close", True)))
+
+        def on_boot_close_changed(row, _p):
+            self.data["settings"]["show_boot_logo_on_close"] = row.get_active()
+            core.save_profile(self.data)
+
+        sw_boot_close.connect("notify::active", on_boot_close_changed)
+        g_dev.add(sw_boot_close)
+
+        sleep_row = Adw.ActionRow(
+            title="Modo reposo",
+            subtitle="Apaga la luz LCD; pulsa cualquier tecla física para encender",
+        )
+        sleep_btn = Gtk.Button(label="Apagar luz")
+        sleep_btn.set_valign(Gtk.Align.CENTER)
+        sleep_btn.connect("clicked", lambda *_a: self.sleep_device())
+        sleep_row.add_suffix(sleep_btn)
+        g_dev.add(sleep_row)
         page.add(g_dev)
 
         # Group 3: Apariencia de teclas
@@ -2630,7 +2692,7 @@ class MiraBoxApp:
     # close / shutdown
     # ------------------------------------------------------------------
     def _on_close(self, *_args):
-        self._close_device()
+        self._close_device(restore_boot=True)
         return False
 
 
