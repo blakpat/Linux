@@ -1347,7 +1347,7 @@ class MiraBoxApp:
         if enabled:
             path.parent.mkdir(parents=True, exist_ok=True)
             parent = Path(__file__).resolve().parent
-            command = shutil.which("mirabox-control") or f'"{parent}/.venv/bin/python" "{parent}/app.py"'
+            command = shutil.which("mirabox-control") or f'"{sys.executable}" "{parent}/app.py"'
             path.write_text(
                 "[Desktop Entry]\nType=Application\nName=MiraBox Control\nExec=" + command + "\nX-GNOME-Autostart-enabled=true\n",
                 encoding="utf-8",
