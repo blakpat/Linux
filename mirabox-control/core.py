@@ -36,7 +36,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "MiraBox Control"
 APP_ROOT = Path(__file__).resolve().parent
-APP_VERSION_FALLBACK = "0.6.0"
+APP_VERSION_FALLBACK = "0.6.1"
 GITHUB_REPO = "blakpat/Linux"
 RELEASE_TAG_PREFIX = "mirabox-control-v"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
@@ -126,13 +126,40 @@ PRESET_ICONS = {
     "mute mic":"mic-mute", "mute audio":"mute", "play / pause":"media-play", "track next":"media-next", "track prev":"media-prev",
     "volume +":"volume-up", "volume −":"volume-down", "volume -":"volume-down", "copy":"keyboard", "paste":"keyboard",
     "cut":"keyboard", "undo":"keyboard", "redo":"keyboard", "save":"keyboard", "select all":"keyboard", "switch app":"keyboard",
-    "next page":"page-next", "prev page":"page-prev", "brightness −":"brightness",
+    "next page":"page-next", "prev page":"page-prev", "brightness −":"brightness", "brightness +":"brightness",
+    "pág. siguiente":"page-next", "pág. anterior":"page-prev", "brillo −":"brightness", "brillo +":"brightness",
+    "silenciar mic":"mic-mute", "silenciar":"mute", "volumen −":"volume-down", "volumen +":"volume-up",
+    "reproducir":"media-play", "anterior":"media-prev", "siguiente":"media-next", "captura":"screenshot",
+    "archivos":"files", "navegador":"firefox", "calculadora":"calculator", "editor texto":"text-editor",
+    "copiar":"keyboard", "pegar":"keyboard", "cortar":"keyboard", "deshacer":"keyboard",
+    "rehacer":"keyboard", "guardar":"keyboard", "imprimir":"document", "cambiar app":"window",
+    # Desarrollo
+    "vs code":"code", "paleta":"code", "comentar":"code", "formatear":"code", "panel lateral":"window",
+    "terminal int.":"terminal", "buscar":"search", "github":"git", "git status":"git", "git pull":"git",
+    # Escritorio GNOME
+    "actividades":"window", "ventana izq.":"window", "ventana der.":"window", "maximizar":"window",
+    "escritorio -":"page-prev", "escritorio +":"page-next", "bloquear":"lock", "monitor":"monitor",
+    # Streaming OBS escenas
+    "iniciar directo":"record", "grabar":"record", "pausar grab.":"media-play",
+    "escena 1":"window", "escena 2":"window", "escena 3":"window", "brb":"lock",
+    "audio pc":"mute", "chat twitch":"twitch", "panel yt":"youtube",
+    # Oficina
+    "correo":"mail", "thunderbird":"mail", "writer":"document", "calc":"document",
+    "pdf":"document", "saludo":"mail", "firma":"mail",
+    # Diseño
+    "inkscape":"layers", "figma":"layers", "zoom +":"search", "zoom −":"search", "zoom 100%":"search",
+    "nueva capa":"layers", "exportar":"document", "pincel":"layers", "borrador":"layers", "pantalla comp.":"window",
+    # Gaming
+    "steam":"gamepad", "deafen":"mute",
+    # Sistema y Homelab
+    "ssh ejemplo":"server", "docker ps":"server", "panel web":"server", "red / ip":"server",
+    "red / audio":"monitor", "ajustes":"monitor",
 }
 
 
-def preset(name, description, requirements, actions):
+def preset(name, description, requirements, actions, linked_app=""):
     """Return a named 15-key scene template. Actions map 1-based key to kind/value."""
-    return {"name": name, "description": description, "requirements": requirements, "actions": actions}
+    return {"name": name, "description": description, "requirements": requirements, "actions": actions, "linked_app": linked_app}
 
 
 PRESETS = [
@@ -141,7 +168,15 @@ PRESETS = [
         4:("Mute mic", "mic_mute", ""), 5:("Play / pause", "media_play", ""), 6:("Track prev", "media_prev", ""), 7:("Track next", "media_next", ""),
         8:("Volume −", "volume_down", ""), 9:("Volume +", "volume_up", ""), 10:("Mute audio", "mute", ""), 11:("Discord", "app", "discord"),
         12:("Browser", "app", "firefox"), 13:("Next page", "page_next", ""), 14:("Prev page", "page_prev", ""), 15:("Brightness −", "brightness_down", ""),
-    }),
+    }, linked_app="obs"),
+    preset("Streaming · Escenas OBS", "Complemento para directos: emisión, grabación y escenas mediante atajos configurables en OBS.", "Configura los mismos atajos en Ajustes → Atajos de OBS", {
+        1:("Iniciar directo", "hotkey", "ctrl+alt+1"), 2:("Grabar", "hotkey", "ctrl+alt+2"), 3:("Pausar grab.", "hotkey", "ctrl+alt+3"),
+        4:("Silenciar mic", "mic_mute", ""), 5:("Audio PC", "mute", ""), 6:("Escena 1", "hotkey", "ctrl+alt+4"),
+        7:("Escena 2", "hotkey", "ctrl+alt+5"), 8:("Escena 3", "hotkey", "ctrl+alt+6"), 9:("BRB", "hotkey", "ctrl+alt+7"),
+        10:("Captura", "app", "gnome-screenshot -i"), 11:("Chat twitch", "url", "https://dashboard.twitch.tv/"),
+        12:("Panel yt", "url", "https://studio.youtube.com/"), 13:("Discord", "app", "discord"),
+        14:("Pág. anterior", "page_prev", ""), 15:("Pág. siguiente", "page_next", ""),
+    }, linked_app="obs"),
     preset("Reuniones · Meet y Zoom", "Abre herramientas de reunión y deja a mano los controles globales de audio.", "Firefox para Meet; Zoom si está instalado", {
         1:("Google Meet", "url", "https://meet.google.com/"), 2:("Zoom", "app", "zoom"), 3:("Calendar", "url", "https://calendar.google.com/"),
         4:("Mute mic", "mic_mute", ""), 5:("Volume −", "volume_down", ""), 6:("Volume +", "volume_up", ""), 7:("Mute audio", "mute", ""),
@@ -156,6 +191,35 @@ PRESETS = [
         11:("Save", "hotkey", "ctrl+s"), 12:("Select all", "hotkey", "ctrl+a"), 13:("Switch app", "hotkey", "alt+Tab"),
         14:("Volume −", "volume_down", ""), 15:("Volume +", "volume_up", ""),
     }),
+    preset("Desarrollo · VS Code y Terminal", "Atajos clave de VS Code, búsqueda global, Git y terminal integrado. Cambia automáticamente al enfocar VS Code.", "VS Code, Terminal y Git; edita los comandos si usas otro editor", {
+        1:("VS Code", "app", "code"), 2:("Terminal", "app", "gnome-terminal"), 3:("GitHub", "url", "https://github.com/"),
+        4:("Navegador", "app", "firefox"), 5:("Archivos", "app", "nautilus"), 6:("Paleta", "hotkey", "ctrl+shift+p"),
+        7:("Buscar", "hotkey", "ctrl+shift+f"), 8:("Terminal int.", "hotkey", "ctrl+grave"), 9:("Comentar", "hotkey", "ctrl+slash"),
+        10:("Formatear", "hotkey", "ctrl+shift+i"), 11:("Guardar", "hotkey", "ctrl+s"), 12:("Panel lateral", "hotkey", "ctrl+b"),
+        13:("Git status", "text", "git status"), 14:("Git pull", "text", "git pull"), 15:("Cambiar app", "hotkey", "alt+Tab"),
+    }, linked_app="code"),
+    preset("Escritorio y ventanas · GNOME", "Navegación rápida de ventanas, escritorios virtuales, bloqueo de pantalla, volumen y brillo en Ubuntu GNOME.", "Ubuntu / GNOME con atajos por defecto", {
+        1:("Actividades", "hotkey", "Super_L"), 2:("Cambiar app", "hotkey", "alt+Tab"), 3:("Bloquear", "hotkey", "Super+l"),
+        4:("Captura", "app", "gnome-screenshot -i"), 5:("Monitor", "app", "gnome-system-monitor"), 6:("Ventana izq.", "hotkey", "Super+Left"),
+        7:("Maximizar", "hotkey", "Super+Up"), 8:("Ventana der.", "hotkey", "Super+Right"), 9:("Escritorio -", "hotkey", "ctrl+alt+Left"),
+        10:("Escritorio +", "hotkey", "ctrl+alt+Right"), 11:("Volumen −", "volume_down", ""), 12:("Volumen +", "volume_up", ""),
+        13:("Silenciar", "mute", ""), 14:("Brillo −", "brightness_down", ""), 15:("Brillo +", "brightness_up", ""),
+    }),
+    preset("Oficina · Correo y documentos", "Correo, calendario, suite ofimática, acciones de edición y textos rápidos editables para respuestas frecuentes.", "Thunderbird o navegador web; LibreOffice opcional", {
+        1:("Correo", "url", "https://mail.google.com/"), 2:("Calendar", "url", "https://calendar.google.com/"),
+        3:("Google Drive", "url", "https://drive.google.com/drive/"), 4:("Writer", "app", "libreoffice --writer"),
+        5:("Calc", "app", "libreoffice --calc"), 6:("Copiar", "hotkey", "ctrl+c"), 7:("Pegar", "hotkey", "ctrl+v"),
+        8:("Deshacer", "hotkey", "ctrl+z"), 9:("Guardar", "hotkey", "ctrl+s"), 10:("Imprimir", "hotkey", "ctrl+p"),
+        11:("Saludo", "text", "Hola, gracias por tu mensaje."), 12:("Firma", "text", "Un saludo,"),
+        13:("Captura", "app", "gnome-screenshot -i"), 14:("Calculadora", "app", "gnome-calculator"), 15:("Silenciar mic", "mic_mute", ""),
+    }),
+    preset("Diseño · GIMP, Inkscape y Figma", "Accesos a editores gráficos y atajos frecuentes de zoom, capas, guardado y exportación.", "GIMP, Inkscape o Figma en el navegador", {
+        1:("GIMP", "app", "gimp"), 2:("Inkscape", "app", "inkscape"), 3:("Figma", "url", "https://www.figma.com/"),
+        4:("Guardar", "hotkey", "ctrl+s"), 5:("Exportar", "hotkey", "ctrl+shift+e"), 6:("Deshacer", "hotkey", "ctrl+z"),
+        7:("Rehacer", "hotkey", "ctrl+shift+z"), 8:("Zoom −", "hotkey", "minus"), 9:("Zoom 100%", "hotkey", "1"),
+        10:("Zoom +", "hotkey", "plus"), 11:("Nueva capa", "hotkey", "ctrl+shift+n"), 12:("Pincel", "hotkey", "p"),
+        13:("Borrador", "hotkey", "shift+e"), 14:("Pantalla comp.", "hotkey", "F11"), 15:("Captura", "app", "gnome-screenshot -i"),
+    }, linked_app="gimp"),
     preset("Edición multimedia", "Abre editores habituales y coloca a mano operaciones de guardar, deshacer y audio.", "Kdenlive, GIMP y VLC deben estar instalados para abrirlos", {
         1:("Kdenlive", "app", "kdenlive"), 2:("GIMP", "app", "gimp"), 3:("VLC", "app", "vlc"), 4:("Save", "hotkey", "ctrl+s"),
         5:("Undo", "hotkey", "ctrl+z"), 6:("Redo", "hotkey", "ctrl+shift+z"), 7:("Copy", "hotkey", "ctrl+c"),
@@ -169,6 +233,21 @@ PRESETS = [
         7:("Volume −", "volume_down", ""), 8:("Volume +", "volume_up", ""), 9:("Mute audio", "mute", ""),
         10:("Browser", "app", "firefox"), 11:("Discord", "app", "discord"), 12:("Switch app", "hotkey", "alt+Tab"),
         13:("Next page", "page_next", ""), 14:("Prev page", "page_prev", ""), 15:("Brightness −", "brightness_down", ""),
+    }),
+    preset("Gaming · Steam y Discord", "Lanza Steam y Discord con controles rápidos de audio, micrófono, música, brillo y capturas.", "Steam y Discord; configura el atajo de Deafen en Discord si lo usas", {
+        1:("Steam", "app", "steam"), 2:("Discord", "app", "discord"), 3:("Navegador", "app", "firefox"),
+        4:("Silenciar mic", "mic_mute", ""), 5:("Deafen", "hotkey", "ctrl+shift+d"), 6:("Volumen −", "volume_down", ""),
+        7:("Volumen +", "volume_up", ""), 8:("Silenciar", "mute", ""), 9:("Reproducir", "media_play", ""),
+        10:("Anterior", "media_prev", ""), 11:("Siguiente", "media_next", ""), 12:("Captura", "app", "gnome-screenshot -i"),
+        13:("Monitor", "app", "gnome-system-monitor"), 14:("Brillo −", "brightness_down", ""), 15:("Brillo +", "brightness_up", ""),
+    }, linked_app="steam"),
+    preset("Sistema y Homelab", "Plantilla pública para administración local: terminal, monitor, archivos y snippets editables de SSH, Docker y paneles web.", "Edita la URL del panel web y el comando SSH con tus propios datos", {
+        1:("Terminal", "app", "gnome-terminal"), 2:("Monitor", "app", "gnome-system-monitor"), 3:("Archivos", "app", "nautilus"),
+        4:("Editor texto", "app", "gnome-text-editor"), 5:("Ajustes", "app", "gnome-control-center"),
+        6:("SSH ejemplo", "text", "ssh usuario@servidor"), 7:("Docker ps", "text", "docker ps"),
+        8:("Red / IP", "text", "ip -br a"), 9:("Panel web", "url", "http://localhost:9000"),
+        10:("Navegador", "app", "firefox"), 11:("Captura", "app", "gnome-screenshot -i"), 12:("Bloquear", "hotkey", "Super+l"),
+        13:("Volumen −", "volume_down", ""), 14:("Volumen +", "volume_up", ""), 15:("Silenciar", "mute", ""),
     }),
 ]
 
@@ -331,6 +410,18 @@ def render_key(i, item, settings):
         "page-prev": ("#1b2430", "#62a0ea"),
         "brightness": ("#2b2210", "#e5a50a"),
         "keyboard": ("#1d1d34", "#9141ac"),
+        "code": ("#132235", "#3584e4"),
+        "git": ("#261915", "#e66100"),
+        "search": ("#1b2430", "#62a0ea"),
+        "lock": ("#2a1d17", "#ff7800"),
+        "monitor": ("#122628", "#26a269"),
+        "window": ("#1c2331", "#5e81ac"),
+        "mail": ("#28181c", "#e01b24"),
+        "document": ("#1c2330", "#77767b"),
+        "server": ("#142529", "#0ea5a4"),
+        "gamepad": ("#1d1a36", "#813d9c"),
+        "layers": ("#231d2f", "#c061cb"),
+        "record": ("#2b1619", "#e01b24"),
     }
     S = _SS
     W = H = 85 * S

@@ -2262,6 +2262,8 @@ class MiraBoxApp:
                 "icon": str(icon_path) if icon_path and icon_path.is_file() else "",
             }
         scene["preset"] = template["name"]
+        if template.get("linked_app"):
+            scene["linked_app"] = template["linked_app"]
         self.data["scenes"][name] = scene
         self.data["selected_scene"] = name
         core.save_profile(self.data)
