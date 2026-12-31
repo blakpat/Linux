@@ -1,0 +1,21 @@
+[Desktop Entry]
+Name=MeetNote
+GenericName=Grabadora y transcriptora de reuniones
+Comment=Graba reuniones (micrófono y audio del sistema) y transcríbelas offline con Whisper
+Exec=meetnote
+Icon=io.github.meetnote.App
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;Recorder;
+Keywords=reunion;meeting;grabar;record;transcribir;whisper;audio;notas;teams;meet;zoom;
+StartupNotify=true
+StartupWMClass=io.github.meetnote.App
+Actions=record;toggle;
+
+[Desktop Action record]
+Name=Iniciar grabación ahora
+Exec=meetnote --record
+
+[Desktop Action toggle]
+Name=Iniciar o detener grabación
+Exec=meetnote --toggle

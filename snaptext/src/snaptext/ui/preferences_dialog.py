@@ -7,11 +7,13 @@ from pathlib import Path
 
 from gi.repository import Adw, Gio, GLib, Gtk
 
-from snaptext import OCR_LANGUAGES, shortcuts
+from snaptext import CAPTURE_MODES, OCR_LANGUAGES, shortcuts
 from snaptext.config import ConfigManager
+from snaptext.ui.compat import PreferencesDialog as PreferencesDialogShim
+from snaptext.ui.compat import SwitchRow, select_folder_dialog
 
 
-class PreferencesDialog(Adw.PreferencesDialog):
+class PreferencesDialog(PreferencesDialogShim):
     """Configures shortcuts, OCR language, formatting, clipboard, and folder watching."""
 
     def __init__(
@@ -33,7 +35,10 @@ class PreferencesDialog(Adw.PreferencesDialog):
         cfg = self._cfg_mgr.config
         page = Adw.PreferencesPage()
         page.set_title("General")
-        page.set_icon_name("preferences-system-symbolic")
+        try:
+            page.set_icon_name("preferences-system-symbolic")
+        except AttributeError:
+            pass
 
         # Group 1: Global shortcut & window behavior
         shortcut_group = Adw.PreferencesGroup()
@@ -50,14 +55,26 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self._shortcut_row.set_activatable_widget(change_btn)
         shortcut_group.add(self._shortcut_row)
 
-        show_row = Adw.SwitchRow()
+        show_row = SwitchRow()
         show_row.set_title("Mostrar ventana tras capturar")
         show_row.set_subtitle("Recomendado en Wayland para garantizar que el portapapeles se actualice.")
         show_row.set_active(cfg.show_window_after_capture)
         show_row.connect("notify::active", self._bind_switch("show_window_after_capture"))
         shortcut_group.add(show_row)
 
-        bg_row = Adw.SwitchRow()
+        mode_row = Adw.ComboRow()
+        mode_row.set_title("Modo de captura")
+        mode_row.set_subtitle("Elige selección directa o mostrar el diálogo de opciones del sistema.")
+        mode_row.set_model(Gtk.StringList.new([label for _, label in CAPTURE_MODES]))
+        mode_idx = next(
+            (idx for idx, (code, _) in enumerate(CAPTURE_MODES) if code == cfg.capture_mode),
+            0,
+        )
+        mode_row.set_selected(mode_idx)
+        mode_row.connect("notify::selected", self._on_capture_mode_selected)
+        shortcut_group.add(mode_row)
+
+        bg_row = SwitchRow()
         bg_row.set_title("Mantener en segundo plano al cerrar")
         bg_row.set_subtitle("Mantiene el modelo OCR cargado y la vigilancia de capturas activa.")
         bg_row.set_active(cfg.keep_in_background)
@@ -83,28 +100,28 @@ class PreferencesDialog(Adw.PreferencesDialog):
         lang_row.connect("notify::selected", self._on_language_selected)
         ocr_group.add(lang_row)
 
-        auto_copy_row = Adw.SwitchRow()
+        auto_copy_row = SwitchRow()
         auto_copy_row.set_title("Copiar automáticamente al portapapeles")
         auto_copy_row.set_subtitle("Copia el texto extraído en cuanto termina el OCR.")
         auto_copy_row.set_active(cfg.auto_copy)
         auto_copy_row.connect("notify::active", self._bind_switch("auto_copy"))
         ocr_group.add(auto_copy_row)
 
-        notify_row = Adw.SwitchRow()
+        notify_row = SwitchRow()
         notify_row.set_title("Mostrar notificación del sistema")
         notify_row.set_subtitle("Muestra una vista previa rápida del texto copiado.")
         notify_row.set_active(cfg.notify_on_capture)
         notify_row.connect("notify::active", self._bind_switch("notify_on_capture"))
         ocr_group.add(notify_row)
 
-        join_row = Adw.SwitchRow()
+        join_row = SwitchRow()
         join_row.set_title("Unir líneas en párrafos automáticamente")
         join_row.set_subtitle("Convierte saltos de línea duros en texto fluido al extraer.")
         join_row.set_active(cfg.join_lines)
         join_row.connect("notify::active", self._bind_switch("join_lines"))
         ocr_group.add(join_row)
 
-        strip_row = Adw.SwitchRow()
+        strip_row = SwitchRow()
         strip_row.set_title("Limpiar espacios sobrantes")
         strip_row.set_subtitle("Elimina espacios duplicados y líneas vacías excesivas.")
         strip_row.set_active(cfg.strip_whitespace)
@@ -117,7 +134,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         watch_group = Adw.PreferencesGroup()
         watch_group.set_title("Automatización (carpeta de capturas)")
 
-        watch_row = Adw.SwitchRow()
+        watch_row = SwitchRow()
         watch_row.set_title("Detectar capturas nuevas automáticamente")
         watch_row.set_subtitle("Extrae texto cada vez que uses ImprPant y guardes una captura.")
         watch_row.set_active(cfg.watch_screenshots_dir)
@@ -147,7 +164,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
             self._shortcut_row.set_subtitle("Sin configurar")
 
     def _bind_switch(self, field_name: str):
-        def _handler(row: Adw.SwitchRow, _pspec) -> None:
+        def _handler(row: SwitchRow, _pspec) -> None:
             self._cfg_mgr.update(**{field_name: row.get_active()})
             self._on_config_changed()
 
@@ -160,24 +177,21 @@ class PreferencesDialog(Adw.PreferencesDialog):
             self._cfg_mgr.update(ocr_language=code)
             self._on_config_changed()
 
+    def _on_capture_mode_selected(self, row: Adw.ComboRow, _pspec) -> None:
+        idx = row.get_selected()
+        if 0 <= idx < len(CAPTURE_MODES):
+            code = CAPTURE_MODES[idx][0]
+            self._cfg_mgr.update(capture_mode=code)
+            self._on_config_changed()
+
     def _on_pick_folder(self, _button: Gtk.Button) -> None:
-        dialog = Gtk.FileDialog()
-        dialog.set_title("Seleccionar carpeta de capturas")
-        current = Path(self._cfg_mgr.config.watched_dir)
-        if current.is_dir():
-            dialog.set_initial_folder(Gio.File.new_for_path(str(current)))
-
-        def _on_done(dlg: Gtk.FileDialog, res: Gio.AsyncResult) -> None:
-            try:
-                folder = dlg.select_folder_finish(res)
-            except GLib.Error:
-                return
-            path = folder.get_path() if folder else None
-            if path:
-                self._cfg_mgr.update(watched_dir=path)
-                self._dir_row.set_subtitle(path)
-                self._on_config_changed()
-
         root = self.get_root()
         parent = root if isinstance(root, Gtk.Window) else None
-        dialog.select_folder(parent, None, _on_done)
+        current = self._cfg_mgr.config.watched_dir or None
+
+        def _on_done(path: str) -> None:
+            self._cfg_mgr.update(watched_dir=path)
+            self._dir_row.set_subtitle(path)
+            self._on_config_changed()
+
+        select_folder_dialog(parent, _on_done, current_dir=current)

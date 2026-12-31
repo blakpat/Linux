@@ -52,6 +52,7 @@ class AppConfig:
     ocr_language: str = "latin"
     keep_in_background: bool = True
     show_window_after_capture: bool = True
+    capture_mode: str = "area"  # area | window | fullscreen | portal
     watch_screenshots_dir: bool = False
     watched_dir: str = field(default_factory=detect_screenshots_dir)
     max_history: int = 200
@@ -74,6 +75,11 @@ class AppConfig:
         except (TypeError, ValueError):
             max_history = defaults.max_history
 
+        valid_modes = {"area", "window", "fullscreen", "portal"}
+        capture_mode = str(data.get("capture_mode", defaults.capture_mode))
+        if capture_mode not in valid_modes:
+            capture_mode = defaults.capture_mode
+
         return cls(
             auto_copy=bool(data.get("auto_copy", defaults.auto_copy)),
             notify_on_capture=bool(data.get("notify_on_capture", defaults.notify_on_capture)),
@@ -84,6 +90,7 @@ class AppConfig:
             show_window_after_capture=bool(
                 data.get("show_window_after_capture", defaults.show_window_after_capture)
             ),
+            capture_mode=capture_mode,
             watch_screenshots_dir=bool(
                 data.get("watch_screenshots_dir", defaults.watch_screenshots_dir)
             ),

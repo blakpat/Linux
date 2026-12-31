@@ -1,4 +1,4 @@
-"""Main application window for SnapText (GTK4 + Libadwaita 1.5)."""
+"""Main application window for SnapText (GTK4 + Libadwaita)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,15 @@ from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 from snaptext import APP_NAME, OCR_LANGUAGES, VERSION, shortcuts
 from snaptext.ocr import clean_whitespace, extract_urls, join_paragraph_lines
 from snaptext.storage import CaptureRecord, HistoryStore
+from snaptext.ui.compat import (
+    AlertDialog,
+    AboutDialog,
+    SimpleSplitView,
+    ToolbarShim,
+    open_image_dialog,
+    save_text_file_dialog,
+    open_target,
+)
 from snaptext.ui.shortcut_dialog import ShortcutDialog
 
 _SOURCE_LABELS = {
@@ -24,13 +33,12 @@ _SOURCE_LABELS = {
 _LANG_SHORT = {code: label.split(" / ")[0] for code, label in OCR_LANGUAGES}
 
 
-def _load_thumbnail_texture(path: Path, max_w: int, max_h: int) -> Gdk.Texture | None:
+def _load_thumbnail_pixbuf(path: Path, max_w: int, max_h: int) -> GdkPixbuf.Pixbuf | None:
     """Load an image scaled to fit within (max_w, max_h) so Gtk.Picture keeps compact layout."""
     if not path.is_file():
         return None
     try:
-        pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), max_w, max_h, True)
-        return Gdk.Texture.new_for_pixbuf(pixbuf)
+        return GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), max_w, max_h, True)
     except Exception:
         return None
 
@@ -114,17 +122,8 @@ class MainWindow(Adw.ApplicationWindow):
     def _build_ui(self) -> None:
         self._toast_overlay = Adw.ToastOverlay()
 
-        self._split_view = Adw.OverlaySplitView()
+        self._split_view = SimpleSplitView()
         self._split_view.set_min_sidebar_width(240)
-        self._split_view.set_max_sidebar_width(340)
-        self._split_view.set_sidebar_width_fraction(0.30)
-
-        # Collapse sidebar gracefully on narrow screens
-        breakpoint_cond = Adw.Breakpoint.new(
-            Adw.BreakpointCondition.parse("max-width: 720sp")
-        )
-        breakpoint_cond.add_setter(self._split_view, "collapsed", True)
-        self.add_breakpoint(breakpoint_cond)
 
         self._split_view.set_sidebar(self._build_sidebar())
         self._split_view.set_content(self._build_content())
@@ -133,10 +132,12 @@ class MainWindow(Adw.ApplicationWindow):
         self.set_content(self._toast_overlay)
 
     def _build_sidebar(self) -> Gtk.Widget:
-        sidebar_toolbar = Adw.ToolbarView()
+        sidebar_toolbar = ToolbarShim()
         sidebar_toolbar.add_css_class("sidebar-pane")
 
         header = Adw.HeaderBar()
+        header.set_show_start_title_buttons(False)
+        header.set_show_end_title_buttons(False)
         header.set_title_widget(Adw.WindowTitle.new("Historial", ""))
         sidebar_toolbar.add_top_bar(header)
 
@@ -148,7 +149,8 @@ class MainWindow(Adw.ApplicationWindow):
         search_row.set_margin_end(10)
 
         self._search_entry = Gtk.SearchEntry()
-        self._search_entry.set_placeholder_text("Buscar en capturas…")
+        if hasattr(self._search_entry, "set_placeholder_text"):
+            self._search_entry.set_placeholder_text("Buscar en capturas…")
         self._search_entry.set_hexpand(True)
         self._search_entry.connect("search-changed", self._on_search_changed)
         search_row.append(self._search_entry)
@@ -201,7 +203,7 @@ class MainWindow(Adw.ApplicationWindow):
         return sidebar_toolbar
 
     def _build_content(self) -> Gtk.Widget:
-        content_toolbar = Adw.ToolbarView()
+        content_toolbar = ToolbarShim()
 
         header = Adw.HeaderBar()
 
@@ -381,7 +383,8 @@ class MainWindow(Adw.ApplicationWindow):
         self._preview_btn.connect("clicked", self._on_open_full_image)
         self._preview_picture = Gtk.Picture()
         self._preview_picture.set_can_shrink(True)
-        self._preview_picture.set_content_fit(Gtk.ContentFit.CONTAIN)
+        if hasattr(self._preview_picture, "set_content_fit"):
+            self._preview_picture.set_content_fit(Gtk.ContentFit.CONTAIN)
         self._preview_btn.set_child(self._preview_picture)
         preview_card.append(self._preview_btn)
 
@@ -700,10 +703,16 @@ class MainWindow(Adw.ApplicationWindow):
         thumb = Gtk.Picture()
         thumb.set_size_request(56, 44)
         thumb.set_can_shrink(True)
-        thumb.set_content_fit(Gtk.ContentFit.COVER)
-        tex = _load_thumbnail_texture(Path(rec.image_path), 112, 88)
-        if tex is not None:
-            thumb.set_paintable(tex)
+        if hasattr(thumb, "set_content_fit"):
+            thumb.set_content_fit(Gtk.ContentFit.COVER)
+        pixbuf = _load_thumbnail_pixbuf(Path(rec.image_path), 112, 88)
+        if pixbuf is not None:
+            thumb.set_pixbuf(pixbuf)
+            if hasattr(thumb, "set_paintable"):
+                try:
+                    thumb.set_paintable(Gdk.Texture.new_for_pixbuf(pixbuf))
+                except Exception:
+                    pass  # keep set_pixbuf fallback
         thumb_frame.append(thumb)
         hbox.append(thumb_frame)
 
@@ -746,11 +755,17 @@ class MainWindow(Adw.ApplicationWindow):
         self._main_stack.set_visible_child_name("editor")
 
         img_path = Path(rec.image_path)
-        tex = _load_thumbnail_texture(img_path, 250, 96)
-        self._preview_picture.set_paintable(tex)
-        if tex is not None:
-            self._preview_picture.set_size_request(min(250, tex.get_width()), min(96, tex.get_height()))
-        self._preview_btn.set_visible(self._preview_expanded and tex is not None)
+        pixbuf = _load_thumbnail_pixbuf(img_path, 250, 96)
+        if pixbuf is not None:
+            self._preview_picture.set_pixbuf(pixbuf)
+            self._preview_picture.set_size_request(min(250, pixbuf.get_width()), min(96, pixbuf.get_height()))
+            if hasattr(self._preview_picture, "set_paintable"):
+                try:
+                    self._preview_picture.set_paintable(Gdk.Texture.new_for_pixbuf(pixbuf))
+                except Exception:
+                    pass
+        self._preview_btn.set_visible(self._preview_expanded and pixbuf is not None)
+        self._preview_picture.set_visible(pixbuf is not None)
 
         source_label = _SOURCE_LABELS.get(rec.source, rec.source)
         self._meta_title.set_label(f"{source_label} #{rec.id}")
@@ -875,8 +890,7 @@ class MainWindow(Adw.ApplicationWindow):
         urls = extract_urls(self._get_editor_text())
         if not urls:
             return
-        launcher = Gtk.UriLauncher.new(urls[0])
-        launcher.launch(self, None, None)
+        open_target(urls[0])
 
     def _on_toggle_preview(self, _button: Gtk.Button) -> None:
         self._preview_expanded = not self._preview_expanded
@@ -898,8 +912,7 @@ class MainWindow(Adw.ApplicationWindow):
         if not path.is_file():
             self.show_toast("No se encontró el archivo de imagen.")
             return
-        launcher = Gtk.FileLauncher.new(Gio.File.new_for_path(str(path)))
-        launcher.launch(self, None, None)
+        open_target(str(path))
 
     def _on_pin_toggled(self, button: Gtk.ToggleButton) -> None:
         if self._current_record is None:
@@ -923,64 +936,44 @@ class MainWindow(Adw.ApplicationWindow):
             self.show_toast("Captura eliminada.")
 
     def _open_file_dialog(self) -> None:
-        dialog = Gtk.FileDialog()
-        dialog.set_title("Seleccionar imagen para OCR")
-        flt = Gtk.FileFilter()
-        flt.set_name("Imágenes")
-        for mime in ("image/png", "image/jpeg", "image/webp", "image/bmp", "image/tiff"):
-            flt.add_mime_type(mime)
-        filters = Gio.ListStore.new(Gtk.FileFilter)
-        filters.append(flt)
-        dialog.set_filters(filters)
-
-        def _on_done(dlg: Gtk.FileDialog, res: Gio.AsyncResult) -> None:
-            try:
-                gfile = dlg.open_finish(res)
-            except GLib.Error:
-                return
-            path = gfile.get_path() if gfile else None
-            if path:
-                self._on_file_requested(path, "file")
-
-        dialog.open(self, None, _on_done)
+        open_image_dialog(
+            self,
+            lambda path: self._on_file_requested(path, "file"),
+        )
 
     def _on_save_txt_clicked(self, _button: Gtk.Button) -> None:
         text = self._get_editor_text()
         if not text:
             self.show_toast("No hay texto para guardar.")
             return
-        dialog = Gtk.FileDialog()
-        dialog.set_title("Guardar texto extraído")
         suffix = self._current_record.id if self._current_record else "captura"
-        dialog.set_initial_name(f"snaptext-{suffix}.txt")
 
-        def _on_done(dlg: Gtk.FileDialog, res: Gio.AsyncResult) -> None:
+        def _on_done(path: str) -> None:
             try:
-                gfile = dlg.save_finish(res)
-            except GLib.Error:
-                return
-            path = gfile.get_path() if gfile else None
-            if path:
-                try:
-                    Path(path).write_text(text, encoding="utf-8")
-                    self.show_toast(f"Guardado en {Path(path).name}")
-                except OSError as exc:
-                    self.show_toast(f"Error al guardar: {exc}")
+                Path(path).write_text(text, encoding="utf-8")
+                self.show_toast(f"Guardado en {Path(path).name}")
+            except OSError as exc:
+                self.show_toast(f"Error al guardar: {exc}")
 
-        dialog.save(self, None, _on_done)
+        save_text_file_dialog(
+            self,
+            _on_done,
+            initial_name=f"snaptext-{suffix}.txt",
+        )
 
     def _confirm_clear_history(self) -> None:
-        dialog = Adw.AlertDialog.new(
-            "¿Limpiar historial no fijado?",
-            "Se eliminarán todas las capturas que no estén fijadas junto con sus imágenes guardadas.",
+        dialog = AlertDialog(
+            title="¿Limpiar historial no fijado?",
+            body="Se eliminarán todas las capturas que no estén fijadas junto con sus imágenes guardadas.",
         )
         dialog.add_response("cancel", "Cancelar")
         dialog.add_response("clear", "Limpiar")
-        dialog.set_response_appearance("clear", Adw.ResponseAppearance.DESTRUCTIVE)
+        destructive = getattr(getattr(Adw, "ResponseAppearance", None), "DESTRUCTIVE", "destructive")
+        dialog.set_response_appearance("clear", destructive)
         dialog.set_default_response("cancel")
         dialog.set_close_response("cancel")
 
-        def _on_response(_dlg: Adw.AlertDialog, response: str) -> None:
+        def _on_response(_dlg, response: str) -> None:
             if response == "clear":
                 self._on_clear_history_requested()
 
@@ -988,7 +981,7 @@ class MainWindow(Adw.ApplicationWindow):
         dialog.present(self)
 
     def _show_about(self) -> None:
-        about = Adw.AboutDialog()
+        about = AboutDialog()
         about.set_application_name(APP_NAME)
         about.set_application_icon("io.github.snaptext.App")
         about.set_version(VERSION)

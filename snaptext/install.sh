@@ -27,7 +27,7 @@ echo -e "${BLUE}===============================================${NC}"
 # 1. Verify system Python and GTK4/Libadwaita bindings
 echo -e "\n${BLUE}[1/5] Checking system requirements...${NC}"
 if ! command -v python3 >/dev/null 2>&1; then
-    echo -e "${RED}✗ python3 not found. Please install Python 3.11+.${NC}"
+    echo -e "${RED}✗ python3 not found. Please install Python 3.10+.${NC}"
     exit 1
 fi
 

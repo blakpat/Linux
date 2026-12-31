@@ -177,3 +177,39 @@ def test_shortcut_conversion_and_formatting() -> None:
     # Bare Print key -> rejected with helpful hint
     prt_accel, prt_err = shortcuts.gdk_event_to_gnome_accel(Gdk.KEY_Print, Gdk.ModifierType(0))
     assert prt_accel is None and prt_err is not None
+
+
+def test_ocr_works_under_comma_decimal_locale(tmp_path: Path) -> None:
+    import locale
+    import subprocess
+    import sys
+
+    p = tmp_path / "locale_test.png"
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "from PIL import Image, ImageDraw, ImageFont; "
+                "img = Image.new('RGB', (600, 120), 'white'); "
+                "d = ImageDraw.Draw(img); "
+                "f = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', 34); "
+                "d.text((24, 38), 'Prueba OCR español 2026', fill='black', font=f); "
+                f"img.save({str(p)!r})"
+            ),
+        ],
+        check=True,
+    )
+
+    prev = locale.setlocale(locale.LC_NUMERIC)
+    try:
+        try:
+            locale.setlocale(locale.LC_ALL, "es_ES.UTF-8")
+        except locale.Error:
+            return  # locale not installed on this runner
+
+        res = OcrEngine().extract_text(p, language="latin")
+        assert "Prueba" in res.formatted_text
+        assert res.confidence > 0.85
+    finally:
+        locale.setlocale(locale.LC_NUMERIC, prev)
