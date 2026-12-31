@@ -24,6 +24,8 @@ install -m 755 "$ROOT/assets/transport/linux-amd64/libtransport.so" "$SITE/Strea
 rm -rf "$BUILD"
 mkdir -p "$APP/vendor" "$BUILD/usr/bin" "$BUILD/usr/share/applications" "$BUILD/lib/udev/rules.d" "$BUILD/DEBIAN"
 cp "$ROOT/app.py" "$APP/app.py"
+cp "$ROOT/ui.py" "$APP/ui.py"
+cp "$ROOT/core.py" "$APP/core.py"
 cp -a "$SITE/PIL" "$SITE/pillow.libs" "$SITE/pillow-"*.dist-info "$SITE/pyudev" "$SITE/pyudev-"*.dist-info "$SITE/StreamDock" "$SITE/streamdock-"*.dist-info "$APP/vendor/"
 cp -a "$ROOT/assets" "$APP/assets"
 cp "$ROOT/99-mirabox.rules" "$BUILD/lib/udev/rules.d/99-mirabox.rules"
@@ -32,12 +34,12 @@ install -m 644 "$ROOT/packaging/mirabox-control.desktop" "$BUILD/usr/share/appli
 
 cat > "$BUILD/DEBIAN/control" <<'CONTROL'
 Package: mirabox-control
-Version: 0.4.5
+Version: 0.5.0
 Section: utils
 Priority: optional
 Architecture: amd64
 Maintainer: MiraBox Control contributors
-Depends: python3 (>= 3.12), python3 (<< 3.13), python3-tk, xdotool, libhidapi-libusb0, libusb-1.0-0
+Depends: gir1.2-gtk-4.0, gir1.2-adw-1, python3 (>= 3.12), python3 (<< 3.13), xdotool, libhidapi-libusb0, libusb-1.0-0
 Description: Controlador de escritorio para MiraBox HSV293S
  Configura escenas, páginas, iconos y acciones para MiraBox Stream Dock 293S.
 CONTROL
@@ -53,5 +55,5 @@ exit 0
 POSTINST
 chmod 755 "$BUILD/DEBIAN/postinst"
 
-dpkg-deb --root-owner-group --build "$BUILD" "$ROOT/build/mirabox-control_0.4.5_amd64.deb"
-echo "Paquete creado: $ROOT/build/mirabox-control_0.4.5_amd64.deb"
+dpkg-deb --root-owner-group --build "$BUILD" "$ROOT/build/mirabox-control_0.5.0_amd64.deb"
+echo "Paquete creado: $ROOT/build/mirabox-control_0.5.0_amd64.deb"

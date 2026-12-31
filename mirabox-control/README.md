@@ -1,23 +1,23 @@
 # MiraBox Control
 
-Controlador de escritorio para MiraBox HSV293S / Stream Dock 293S (`5548:6670`) en Ubuntu. La interfaz sigue la organización documentada de StreamDock: barra superior, escenas, vista del dispositivo, biblioteca de funciones y propiedades de la tecla.
+Controlador de escritorio para MiraBox HSV293S / Stream Dock 293S (`5548:6670`) en Ubuntu. La interfaz es GTK4 + libadwaita y sigue la organización documentada de StreamDock: barra superior, escenas, vista del dispositivo, biblioteca de funciones y propiedades de la tecla.
 
 ## Instalar en Ubuntu
 
-El paquete listo está en `build/mirabox-control_0.4.5_amd64.deb`. Instálalo con:
+El paquete listo está en `build/mirabox-control_0.5.0_amd64.deb`. Instálalo con:
 
 ```bash
-sudo apt install ./build/mirabox-control_0.4.5_amd64.deb
+sudo apt install ./build/mirabox-control_0.5.0_amd64.deb
 ```
 
 APT instala las dependencias de escritorio y el paquete añade la regla udev para el HSV293S. Desconecta y vuelve a conectar el MiraBox después de instalar. Abre **MiraBox Control** desde el menú de aplicaciones o con `mirabox-control`.
 
 ## Construir el paquete
 
-En Ubuntu 24.04 x86_64 (Python 3.12):
+En Ubuntu 24.04 x86_64 (Python 3.12), con gir1.2-gtk-4.0 y gir1.2-adw-1 instalados:
 
 ```bash
-sudo apt install python3-tk python3-venv xdotool libhidapi-libusb0 libusb-1.0-0 dpkg-dev
+sudo apt install python3-venv gir1.2-gtk-4.0 gir1.2-adw-1 xdotool libhidapi-libusb0 libusb-1.0-0 dpkg-dev
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
