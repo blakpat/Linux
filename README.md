@@ -31,6 +31,11 @@ A curated collection of production-ready automation scripts, endpoint integratio
 - **Description**: Native GTK4 + Libadwaita desktop app (Ubuntu / Pop!_OS 22.04+) that records microphone and system audio simultaneously via PipeWire / PulseAudio (GStreamer) with dual-track speaker attribution (`Tú` vs. `Reunión`), live VU meters, timestamped markers, integrated player, searchable SQLite library, export (`.md`, `.txt`, `.srt`, `.vtt`, AI summary prompt), and 100% offline transcription with `faster-whisper`.
 - **Installation**: User-space installer (`./install.sh`, no `sudo` required) with CLI support (`--record`, `--toggle`, `--file`, `--background`).
 
+### ⌨️ [MiraBox Control — Physical Key Controller](mirabox-control/)
+- **Path**: `mirabox-control/packaging/mirabox-control.desktop`
+- **Description**: Native GTK4 + Libadwaita desktop app for Ubuntu / GNOME that configures the MiraBox HSV293S / Stream Dock 293S (15 physical keys, VID `5548` / PID `6670`, USB). Scenes & pages, library of functions with drag-and-drop assignment, key properties, popular presets, brightness, boot logo and autostart.
+- **Installation**: `.deb` package (`packaging/build-deb.sh` → `sudo apt install ./build/mirabox-control_0.5.0_amd64.deb`).
+
 ---
 
 ## 🛠️ Usage & Contributions
