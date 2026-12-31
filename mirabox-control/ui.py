@@ -1,22 +1,20 @@
 #!/usr/bin/env python3
-"""MiraBox Control — GTK4 + libadwaita frontend.
+"""MiraBox Control — GTK4 + Libadwaita 1.5 frontend (GNOME HIG).
 
-Thin UI layer over core.py (profile IO, rendering, device connection and the
-physical-key event queue). All UI state transitions happen on the main thread;
-background threads only touch the device and push events to a queue that the
-main thread drains every 120 ms.
+Thin UI layer over core.py (profile IO, rendering, device connection, updates
+and physical-key event queue). All UI state transitions run on the main
+thread; background threads only touch the device/network and push events onto
+a queue drained every 120 ms.
 """
 from __future__ import annotations
 
 import json
 import logging
-import os
 import queue
 import shutil
 import subprocess
 import sys
 import threading
-import time
 import webbrowser
 from pathlib import Path
 
@@ -24,7 +22,7 @@ try:
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Adw", "1")
-    from gi.repository import Gtk, Adw, Gdk, Gio, GLib, GObject
+    from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk
 except (ImportError, ValueError) as exc:
     raise ImportError("requisitos faltantes: gir1.2-gtk-4.0, gir1.2-adw-1") from exc
 
@@ -37,112 +35,186 @@ ASSET_DIR = core.ASSET_DIR
 KEYS = core.KEYS
 FUNCTIONS = core.FUNCTIONS
 CATALOG = core.CATALOG
+FUNCTION_ICONS = core.FUNCTION_ICONS
+VALUE_HINTS = core.VALUE_HINTS
 PRESETS = core.PRESETS
 PRESET_ICONS = core.PRESET_ICONS
 
 DEVICE_LABEL = "MiraBox HSV293S"
-DEVICE_SUBTITLE = "HSV293S · VID 5548 / PID 6670"
-STATUS_FOOT = "MiraBox HSV293S · 15 teclas"
+DEVICE_SUBTITLE = "VID 5548 / PID 6670"
 TEENA_URL = "https://space.mirabox.net/"
 GUIDE_URL = "https://mirabox.net/blogs/tutorial/beginner-s-guide-introduction-to-the-streamdock-software-interface"
-STATUS_GREEN = "#77c77b"
-STATUS_GOLD = "#d0a956"
-STATUS_RED = "#e01b24"
+
+CATEGORIES = ["Todas", "Navegación", "Sistema", "Multimedia", "Dispositivo"]
 NO_VALUE_KINDS = {
     "none", "page_prev", "page_next", "brightness_up", "brightness_down",
     "media_play", "media_next", "media_prev", "volume_up", "volume_down",
     "mute", "mic_mute",
 }
+TITLE_POSITIONS = [("Arriba", "Top"), ("Abajo", "Bottom")]
 
+# Surgical CSS: rely on Libadwaita 1.5 native widgets and semantic classes,
+# unifying the accent color to blue across scales, switches, focus rings,
+# suggested actions, and selections. Never override global `label`/`button`.
 CSS_TEXT = """
-* { font-family: 'Cantarell', 'Inter', 'Segoe UI', 'Helvetica Neue', sans-serif; }
-window { background-color: #181a1d; color: #e4e6e8; font-size: 13px; }
+@define-color accent_bg_color #3584e4;
+@define-color accent_color #78aeed;
+@define-color accent_fg_color #ffffff;
 
-.toolbar { background-color: #25282b; border-bottom: 1px solid #34383d; min-height: 56px; padding: 0 16px; }
-.logo-dot { background-color: #54a9e8; border-radius: 50%; }
-.toolbar-title { font-size: 17px; font-weight: 700; color: #f2f2f2; }
-.device-chip { background-color: #272a2e; color: #9ba1a8; border-radius: 999px; padding: 5px 13px; font-size: 12px; font-weight: 600; }
-.status-pill { background-color: #202327; border: 1px solid #34383d; border-radius: 999px; padding: 4px 12px; font-size: 11px; font-weight: 600; color: #9ba1a8; }
-.status-dot.green { color: #77c77b; } .status-dot.gold { color: #d0a956; } .status-dot.red { color: #e01b24; }
-.status-dot { font-size: 11px; font-weight: 700; }
-.ghost-btn { background-color: transparent; color: #9ba1a8; border: none; border-radius: 9px; padding: 7px 12px; font-size: 12px; font-weight: 600; }
-.ghost-btn:hover { background-color: #272a2e; color: #e4e6e8; }
+.app-sidebar {
+    background-color: @sidebar_bg_color;
+    border-color: alpha(@borders, 0.75);
+}
+.app-sidebar.left {
+    border-right: 1px solid alpha(@borders, 0.75);
+}
+.app-sidebar.right {
+    border-left: 1px solid alpha(@borders, 0.75);
+}
+list.navigation-sidebar {
+    background-color: transparent;
+}
+list.navigation-sidebar > row.section-header-row {
+    background-color: transparent;
+    padding: 10px 8px 4px 8px;
+    min-height: 0;
+}
+list.navigation-sidebar > row.section-header-row:hover {
+    background-color: transparent;
+}
+.section-kicker {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    opacity: 0.6;
+}
+.count-badge {
+    background-color: alpha(@view_fg_color, 0.10);
+    color: alpha(@view_fg_color, 0.80);
+    border-radius: 999px;
+    padding: 1px 8px;
+    font-size: 11px;
+    font-weight: 700;
+    min-height: 18px;
+}
+.status-pill {
+    background-color: alpha(@view_fg_color, 0.07);
+    border: 1px solid alpha(@borders, 0.6);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    min-height: 26px;
+}
+.status-dot {
+    border-radius: 999px;
+    min-width: 8px;
+    min-height: 8px;
+}
+.status-dot.connected { background-color: #57e389; }
+.status-dot.searching { background-color: #f8e45c; }
+.status-dot.offline   { background-color: #f66151; }
 
-.panel { background-color: #202327; border: 1px solid #34383d; border-radius: 16px; padding: 14px; }
-.section-label { font-size: 10px; font-weight: 700; color: #7f8991; letter-spacing: 0.11em; }
-.page-chip { background-color: #272a2e; color: #9ba1a8; border-radius: 999px; padding: 3px 11px; font-size: 10px; font-weight: 700; }
-.chip-usb { background-color: #31506a; color: #cfe4ff; border-radius: 999px; padding: 3px 10px; font-size: 9px; font-weight: 700; letter-spacing: 0.06em; }
-.device-card { background-color: #272a2e; border: 1px solid #34383d; border-radius: 12px; padding: 10px 12px; }
-.tile-title { color: #f2f2f2; font-size: 12px; font-weight: 700; letter-spacing: 0; }
-.settings-check { color: #e4e6e8; font-size: 13px; }
-.pill { background-color: #272a2e; color: #9ba1a8; border-radius: 999px; padding: 3px 10px; font-size: 10px; font-weight: 600; min-width: 22px; min-height: 22px; }
-.pill.active { background-color: #54a9e8; color: #0c1b2a; }
-.primary { background-color: #54a9e8; color: #0c1b2a; border: none; border-radius: 9px; padding: 9px 16px; font-weight: 700; font-size: 12px; }
-.primary:hover { background-color: #6cb7ef; }
-.primary:disabled { background-color: #2c3e50; color: #7f8991; }
-.tonal { background-color: #2f353c; color: #e4e6e8; border-radius: 9px; border: 1px solid #3e444b; padding: 8px 14px; font-weight: 600; font-size: 12px; }
-.tonal:hover { background-color: #3a4149; }
-.danger { background-color: transparent; color: #e01b24; border: 1px solid #4c2a2e; border-radius: 9px; padding: 8px 14px; font-weight: 600; font-size: 12px; }
-.danger:hover { background-color: #2a1a1e; }
-.round-btn { background-color: #272a2e; color: #e4e6e8; border: 1px solid #3e444b; border-radius: 999px; min-width: 30px; min-height: 30px; padding: 0 10px; font-size: 14px; font-weight: 700; }
-.round-btn:hover { background-color: #3a4149; }
+.deck-bezel {
+    background-color: #14161a;
+    border: 1px solid #30353d;
+    border-radius: 20px;
+    padding: 18px;
+    box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+.tile-btn {
+    background-color: #1b1e24;
+    border: 2px solid #353b45;
+    border-radius: 13px;
+    padding: 2px;
+    min-width: 88px;
+    min-height: 88px;
+    transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.tile-btn:hover {
+    border-color: #636b78;
+}
+.tile-btn.selected {
+    border-color: @accent_color;
+    box-shadow: 0 0 0 2px alpha(@accent_bg_color, 0.40);
+}
+.tile-btn.drop-hover {
+    border-color: #57e389;
+    box-shadow: 0 0 0 2px rgba(87, 227, 137, 0.40);
+}
+.tile-btn image {
+    border-radius: 10px;
+}
 
-.scene-row { background-color: transparent; border-radius: 10px; padding: 10px 12px; font-size: 12px; font-weight: 600; color: #9ba1a8; border: 1px solid transparent; }
-.scene-row:hover { background-color: #272a2e; }
-.scene-row:selected { background-color: rgba(84,169,232,0.17); border-color: rgba(84,169,232,0.45); color: #54a9e8; }
-.scene-dot { color: #54a9e8; font-size: 10px; }
-.scene-check { color: #54a9e8; font-size: 12px; font-weight: 700; }
-
-.tile-btn { background-color: #151719; border: 2px solid #44494d; border-radius: 12px; padding: 2px; min-height: 85px; }
-.tile-btn:hover { border-color: #6a7076; }
-.tile-btn.selected { border-color: #54a9e8; box-shadow: 0 0 0 2px rgba(84,169,232,0.35); }
-.tile-btn image { border-radius: 11px; min-width: 85px; min-height: 85px; }
-
-.lib-row { background-color: transparent; border-radius: 10px; padding: 8px 11px; border: 1px solid transparent; }
-.lib-row:hover { background-color: #272a2e; }
-.lib-row:selected { background-color: rgba(84,169,232,0.16); border-color: rgba(84,169,232,0.40); }
-.lib-group { color: #7f8991; font-size: 9px; font-weight: 700; letter-spacing: 0.09em; }
-.lib-label { color: #e4e6e8; font-size: 13px; font-weight: 600; }
-
-.prop-card { background-color: #202327; border: 1px solid #34383d; border-radius: 14px; padding: 14px; }
-.field-label { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; color: #7f8991; }
-.panel-heading { color: #9ba1a8; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; }
-entry { background-color: #272a2e; color: #e4e6e8; border: 1px solid #34383d; border-radius: 8px; padding: 8px 12px; font-size: 13px; }
-entry:focus { border-color: #54a9e8; }
-entry:disabled { color: #626970; background-color: #1f2225; }
-label { color: #e4e6e8; }
-drop-down { background-color: #272a2e; border: 1px solid #34383d; border-radius: 8px; padding: 8px 12px; }
-drop-down:focus { border-color: #54a9e8; }
-.status-bar { background-color: #222528; border-top: 1px solid #34383d; }
-.status-text { color: #9ba1a8; font-size: 11px; }
-.scene-heading, .win-title { color: #f2f2f2; font-size: 17px; font-weight: 700; }
-.help-caption { color: #7f8991; font-size: 9px; font-style: italic; }
-
-.config-path { color: #e4e6e8; font-size: 11px; font-family: monospace; background-color: #272a2e; border-radius: 8px; padding: 8px 10px; }
-.settings-note { color: #7f8991; font-size: 11px; font-style: italic; }
-.flow-text { background-color: #272a2e; color: #e4e6e8; border: 1px solid #34383d; border-radius: 10px; }
-.flow-text textview { background-color: #272a2e; color: #e4e6e8; font-family: monospace; font-size: 12px; padding: 10px; }
-.preview-cell { background-color: #101214; border: 1px solid #40464b; border-radius: 14px; }
-.preview-num { color: #7f8991; font-size: 7px; font-weight: 700; }
-.preview-label { color: #e4e6e8; font-size: 10px; font-weight: 600; }
-.preset-row { border-radius: 10px; padding: 10px 12px; border: 1px solid transparent; }
-.preset-row:hover { background-color: #272a2e; }
-.preset-row:selected { background-color: rgba(84,169,232,0.17); border-color: rgba(84,169,232,0.45); }
-.preset-name { color: #f2f2f2; font-size: 12px; font-weight: 700; }
-.preset-desc { color: #7f8991; font-size: 10px; }
-.req-chip { background-color: #272a2e; border: 1px solid #3e444b; color: #b9c9d6; border-radius: 999px; padding: 3px 11px; font-size: 10px; font-weight: 600; }
-button { border-radius: 9px; }
-toolbarbutton { background: transparent; border: 1px solid transparent; border-radius: 8px; color: #9ba1a8; padding: 7px 12px; font-size: 12px; font-weight: 600; }
-toolbarbutton:hover { background-color: #272a2e; color: #e4e6e8; }
-.win-btn { background: transparent; border: none; border-radius: 8px; padding: 7px 10px; color: #9ba1a8; }
-.win-btn:hover { background-color: #272a2e; color: #e4e6e8; }
-.win-btn.close:hover { background-color: #e01b24; color: #ffffff; }
-.win-sep { background-color: #34383d; min-width: 1px; min-height: 22px; }
-.update-banner { background-color: #1c2f40; border-bottom: 1px solid #31506a; padding: 6px 16px; }
-.update-text { color: #cfe4ff; font-size: 12px; font-weight: 600; }
+.inspector-card {
+    padding: 14px;
+    border-radius: 14px;
+}
+.icon-preview-btn {
+    background-color: #181b20;
+    border: 1px solid alpha(@borders, 0.85);
+    border-radius: 12px;
+    padding: 6px;
+    min-width: 84px;
+    min-height: 84px;
+}
+.icon-preview-btn:hover {
+    border-color: @accent_color;
+}
+.page-chip {
+    background-color: alpha(@view_fg_color, 0.08);
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0.85;
+}
+.footer-bar {
+    background-color: @headerbar_bg_color;
+    border-top: 1px solid alpha(@borders, 0.6);
+    padding: 3px 12px;
+    min-height: 26px;
+}
+.footer-text {
+    font-size: 11px;
+    opacity: 0.72;
+}
+.preview-cell {
+    background-color: #1a1d22;
+    border: 1px solid #343942;
+    border-radius: 12px;
+    padding: 6px 4px;
+}
+.preview-num {
+    font-size: 9px;
+    font-weight: 700;
+    opacity: 0.45;
+}
+.preview-label {
+    font-size: 10px;
+    font-weight: 600;
+}
+.req-chip {
+    background-color: alpha(@accent_bg_color, 0.16);
+    color: @accent_color;
+    border-radius: 999px;
+    padding: 3px 11px;
+    font-size: 11px;
+    font-weight: 600;
+}
+.flow-editor textview {
+    font-family: monospace;
+    font-size: 12px;
+    padding: 12px;
+    background-color: @view_bg_color;
+}
+.flow-chip {
+    border-radius: 999px;
+    padding: 2px 12px;
+    min-height: 26px;
+    font-size: 12px;
+}
 """
-
-PLAIN_FONT = "Cantarell, Inter, 'Segoe UI', sans-serif"
 
 
 def add_css():
@@ -163,29 +235,54 @@ def set_dark_theme():
         pass
 
 
-def _label(text, cls=None):
-    label = Gtk.Label(label=text)
-    if cls:
-        label.add_css_class(cls)
-    return label
-
-
-def _heading_caps(text):
-    label = _label(text, cls="section-label")
-    label.set_xalign(0.0)
-    return label
-
-
 def _box(horizontal=False, spacing=0):
-    box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL if horizontal else Gtk.Orientation.VERTICAL, spacing=spacing)
-    return box
+    orient = Gtk.Orientation.HORIZONTAL if horizontal else Gtk.Orientation.VERTICAL
+    return Gtk.Box(orientation=orient, spacing=spacing)
 
 
-def _button(text, on_click, cls="tonal"):
-    btn = Gtk.Button(label=text)
-    btn.add_css_class(cls)
+def _label(text, cls=None, xalign=None):
+    lbl = Gtk.Label(label=text)
+    if cls:
+        for c in cls.split():
+            lbl.add_css_class(c)
+    if xalign is not None:
+        lbl.set_xalign(xalign)
+    return lbl
+
+
+def _icon_button(icon_name, tooltip, on_click, css_classes=None):
+    btn = Gtk.Button.new_from_icon_name(icon_name)
+    btn.set_tooltip_text(tooltip)
+    for c in (css_classes or ["flat"]):
+        btn.add_css_class(c)
     btn.connect("clicked", lambda *_a: on_click())
     return btn
+
+
+def _clear_listbox(listbox):
+    children = []
+    child = listbox.get_first_child()
+    while child is not None:
+        children.append(child)
+        child = child.get_next_sibling()
+    for c in children:
+        try:
+            listbox.remove(c)
+        except Exception:
+            pass
+
+
+def _clear_box(box):
+    children = []
+    child = box.get_first_child()
+    while child is not None:
+        children.append(child)
+        child = child.get_next_sibling()
+    for c in children:
+        try:
+            box.remove(c)
+        except Exception:
+            pass
 
 
 class MiraBoxApp:
@@ -206,21 +303,26 @@ class MiraBoxApp:
         self._scene_rows = []
         self._scene_row_names = []
         self.visible_functions = []
-        self._last_active_scene = None
+        self._row_to_function = {}
+        self._pending_update = None
+        self._update_busy = False
+        self._update_banner = None
+        self._toast_overlay = None
+        self._active_file_dialog = None
+        self._status_text = "Listo"
+
+        # Ordered action list for Adw.ComboRow ("none" at index 0)
+        self._kind_list = ["none", *[kind for _g, _l, kind in FUNCTIONS]]
+        self._kind_labels = ["Sin acción", *[label for _g, label, _k in FUNCTIONS]]
+        self._kind_to_label = dict(zip(self._kind_list, self._kind_labels))
+
+        # Dialog preview refs
         self._preset_cells = []
         self._preset_icons = []
         self._preset_index = 0
         self._preset_title_widget = None
         self._preset_desc_widget = None
         self._preset_req_widget = None
-        self._status_text = "Listo"
-        self._pending_update = None
-        self._update_busy = False
-        self._update_banner = None
-        self._update_label = None
-        self._update_action_btn = None
-        self._update_notes_btn = None
-        self._active_file_dialog = None
 
     # ------------------------------------------------------------------
     # application lifecycle
@@ -259,172 +361,126 @@ class MiraBoxApp:
         self._close_device()
 
     # ------------------------------------------------------------------
-    # window construction
+    # main window (Adw.ApplicationWindow + ToolbarView + HeaderBar)
     # ------------------------------------------------------------------
     def _build_window(self):
-        win = Adw.Window(application=self.app, title=core.APP_NAME)
-        win.set_default_size(1360, 820)
+        win = Adw.ApplicationWindow(application=self.app, title=core.APP_NAME)
+        win.set_default_size(1340, 820)
         win.set_size_request(980, 620)
-        win.set_title(core.APP_NAME)
         self.win = win
 
-        root = _box()
-        root.set_hexpand(True)
-        root.set_vexpand(True)
-        win.set_content(root)
+        toolbar_view = Adw.ToolbarView()
+        toolbar_view.add_top_bar(self._build_header_bar())
 
-        handle = Gtk.WindowHandle()
-        handle.set_child(self._build_toolbar())
-        root.append(handle)
-        root.append(self._build_update_banner())
-        root.append(self._build_body())
-        root.append(self._build_status_bar())
+        self._update_banner = Adw.Banner()
+        self._update_banner.set_revealed(False)
+        self._update_banner.connect("button-clicked", lambda *_a: self._apply_pending_update())
+        toolbar_view.add_top_bar(self._update_banner)
 
+        content_root = _box()
+        content_root.set_hexpand(True)
+        content_root.set_vexpand(True)
+        content_root.append(self._build_body())
+        content_root.append(self._build_footer_bar())
+
+        self._toast_overlay = Adw.ToastOverlay()
+        self._toast_overlay.set_child(content_root)
+        toolbar_view.set_content(self._toast_overlay)
+
+        win.set_content(toolbar_view)
         win.connect("close-request", self._on_close)
 
-    def _build_update_banner(self):
-        banner = _box(horizontal=True, spacing=10)
-        banner.add_css_class("update-banner")
-        banner.set_visible(False)
+    def _build_header_bar(self):
+        hb = Adw.HeaderBar()
+        self._window_title = Adw.WindowTitle(title=core.APP_NAME, subtitle=DEVICE_LABEL)
+        hb.set_title_widget(self._window_title)
 
-        self._update_label = _label("", cls="update-text")
-        self._update_label.set_halign(Gtk.Align.START)
-        self._update_label.set_hexpand(True)
-        self._update_label.set_valign(Gtk.Align.CENTER)
-        banner.append(self._update_label)
+        # Left: compact live connection status pill
+        self.status_pill = _box(horizontal=True, spacing=7)
+        self.status_pill.add_css_class("status-pill")
+        self.status_pill.set_valign(Gtk.Align.CENTER)
+        self.status_pill.set_tooltip_text(f"{DEVICE_LABEL} · {DEVICE_SUBTITLE}")
 
-        self._update_notes_btn = _button("Ver cambios", self._open_update_url, cls="ghost-btn")
-        banner.append(self._update_notes_btn)
+        self.pill_spinner = Gtk.Spinner()
+        self.pill_spinner.set_size_request(12, 12)
+        self.pill_spinner.start()
+        self.pill_dot = Gtk.Box()
+        self.pill_dot.add_css_class("status-dot")
+        self.pill_dot.add_css_class("searching")
+        self.pill_dot.set_valign(Gtk.Align.CENTER)
+        self.pill_dot.set_visible(False)
 
-        self._update_action_btn = _button("Actualizar", self._apply_pending_update, cls="primary")
-        banner.append(self._update_action_btn)
-
-        dismiss_btn = Gtk.Button(icon_name="window-close-symbolic")
-        dismiss_btn.set_tooltip_text("Ocultar")
-        dismiss_btn.add_css_class("win-btn")
-        dismiss_btn.connect("clicked", lambda _b: self._update_banner.set_visible(False))
-        banner.append(dismiss_btn)
-
-        self._update_banner = banner
-        return banner
-
-    def _build_toolbar(self):
-        bar = _box(horizontal=True, spacing=14)
-        bar.add_css_class("toolbar")
-        bar.set_margin_top(0)
-        bar.set_margin_bottom(0)
-
-        dot = Gtk.Box()
-        dot.add_css_class("logo-dot")
-        dot.set_size_request(11, 11)
-        dot.set_valign(Gtk.Align.CENTER)
-        bar.append(dot)
-
-        bar.append(_label(core.APP_NAME, cls="toolbar-title"))
-        bar.append(_label(DEVICE_LABEL + " ▾", cls="device-chip"))
-
-        pill = _box(horizontal=True, spacing=6)
-        pill.add_css_class("status-pill")
-        self.pill_dot = _label("⏳", cls="status-dot gold")
-        self.pill_text = _label("Buscando")
+        self.pill_text = _label("Buscando…")
         self.pill_text.set_valign(Gtk.Align.CENTER)
-        pill.append(self.pill_dot)
-        pill.append(self.pill_text)
-        pill.set_halign(Gtk.Align.CENTER)
-        bar.append(pill)
+        self.status_pill.append(self.pill_spinner)
+        self.status_pill.append(self.pill_dot)
+        self.status_pill.append(self.pill_text)
+        hb.pack_start(self.status_pill)
 
-        spacer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        spacer.set_hexpand(True)
-        bar.append(spacer)
+        # Right: primary menu + preferences + reconnect (native window controls auto-added)
+        menu_btn = Gtk.MenuButton()
+        menu_btn.set_icon_name("open-menu-symbolic")
+        menu_btn.set_tooltip_text("Menú principal")
+        menu_btn.set_primary(True)
+        menu_btn.set_popover(self._build_app_menu())
+        hb.pack_end(menu_btn)
 
-        bar.append(_button("Tienda / recursos", lambda: webbrowser.open(TEENA_URL), cls="ghost-btn"))
-        bar.append(_button("Guía", lambda: webbrowser.open(GUIDE_URL), cls="ghost-btn"))
-        bar.append(_button("Reconectar", self._on_reconnect, cls="ghost-btn"))
-        bar.append(_button("⚙ Ajustes", self._open_settings, cls="ghost-btn"))
+        hb.pack_end(_icon_button("emblem-system-symbolic", "Ajustes", self._open_settings))
+        hb.pack_end(_icon_button("view-refresh-symbolic", "Reconectar dispositivo", self._on_reconnect))
+        return hb
 
-        bar.append(self._build_win_controls())
-        return bar
+    def _build_app_menu(self):
+        pop = Gtk.Popover()
+        pop.set_has_arrow(True)
+        box = _box(spacing=2)
+        box.set_margin_top(6)
+        box.set_margin_bottom(6)
+        box.set_margin_start(6)
+        box.set_margin_end(6)
 
-    def _build_win_controls(self):
-        controls = _box(horizontal=True, spacing=2)
-        controls.set_valign(Gtk.Align.CENTER)
+        def add_item(text, handler, icon_name=None):
+            btn = Gtk.Button()
+            btn.add_css_class("flat")
+            row = _box(horizontal=True, spacing=8)
+            if icon_name:
+                row.append(Gtk.Image.new_from_icon_name(icon_name))
+            lbl = _label(text, xalign=0.0)
+            lbl.set_hexpand(True)
+            row.append(lbl)
+            btn.set_child(row)
+            btn.connect("clicked", lambda *_a: self._menu_action(pop, handler))
+            box.append(btn)
 
-        sep = Gtk.Box()
-        sep.add_css_class("win-sep")
-        sep.set_valign(Gtk.Align.CENTER)
-        controls.append(sep)
+        add_item("Presets populares…", self._open_presets, "view-grid-symbolic")
+        add_item("Buscar actualizaciones", lambda: self._start_update_check(manual=True), "software-update-available-symbolic")
+        box.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        add_item("MiraBox Space (web)", lambda: webbrowser.open(TEENA_URL), "web-browser-symbolic")
+        add_item("Guía de inicio (web)", lambda: webbrowser.open(GUIDE_URL), "help-contents-symbolic")
+        pop.set_child(box)
+        return pop
 
-        min_btn = Gtk.Button(icon_name="window-minimize-symbolic")
-        min_btn.set_tooltip_text("Minimizar")
-        min_btn.add_css_class("win-btn")
-        min_btn.connect("clicked", lambda _b: self.win.minimize())
-        controls.append(min_btn)
+    def _build_footer_bar(self):
+        bar = _box(horizontal=True, spacing=12)
+        bar.add_css_class("footer-bar")
 
-        self._max_btn = Gtk.Button(icon_name="window-maximize-symbolic")
-        self._max_btn.set_tooltip_text("Maximizar")
-        self._max_btn.add_css_class("win-btn")
-        self._max_btn.connect("clicked", self._on_maximize_clicked)
-        controls.append(self._max_btn)
-
-        close_btn = Gtk.Button(icon_name="window-close-symbolic")
-        close_btn.set_tooltip_text("Cerrar")
-        close_btn.add_css_class("win-btn")
-        close_btn.add_css_class("close")
-        close_btn.connect("clicked", lambda _b: self.win.close())
-        controls.append(close_btn)
-
-        self.win.connect("notify::maximized", self._update_max_icon)
-        return controls
-
-    def _on_maximize_clicked(self, _btn):
-        win = self.win
-        if win.is_maximized():
-            win.unmaximize()
-        else:
-            win.maximize()
-
-    def _update_max_icon(self, _win, _prop):
-        if self.win.is_maximized():
-            self._max_btn.set_icon_name("window-restore-symbolic")
-            self._max_btn.set_tooltip_text("Restaurar")
-        else:
-            self._max_btn.set_icon_name("window-maximize-symbolic")
-            self._max_btn.set_tooltip_text("Maximizar")
-
-    def _build_status_bar(self):
-        bar = _box(horizontal=True, spacing=0)
-        bar.add_css_class("status-bar")
-        bar.set_size_request(-1, 30)
-        bar.set_valign(Gtk.Align.CENTER)
-
-        self.status_label = Gtk.Label(label="Listo")
-        self.status_label.add_css_class("status-text")
-        self.status_label.set_halign(Gtk.Align.START)
+        self.status_label = _label("Listo", cls="footer-text", xalign=0.0)
         self.status_label.set_hexpand(True)
-        self.status_label.set_margin_start(14)
-        self.status_label.set_margin_end(14)
         self.status_label.set_ellipsize(3)
-        self.status_label.set_hexpand(True)
         self.status_label.set_valign(Gtk.Align.CENTER)
         bar.append(self.status_label)
 
-        right = _label(STATUS_FOOT, cls="status-text")
-        right.set_margin_end(14)
+        right = _label(f"{KEYS} teclas · v{core.get_app_version()}", cls="footer-text")
         right.set_valign(Gtk.Align.CENTER)
         bar.append(right)
         return bar
 
     def _build_body(self):
-        body = _box(horizontal=True, spacing=10)
-        body.set_margin_start(10)
-        body.set_margin_end(10)
-        body.set_margin_top(10)
-        body.set_margin_bottom(10)
+        body = _box(horizontal=True, spacing=0)
         body.set_vexpand(True)
         body.set_hexpand(True)
 
         self.left_panel = self._build_scenes_panel()
-        self.left_panel.set_size_request(230, -1)
+        self.left_panel.set_size_request(248, -1)
         self.left_panel.set_hexpand(False)
         self.left_panel.set_vexpand(True)
 
@@ -433,7 +489,7 @@ class MiraBoxApp:
         self.center_panel.set_vexpand(True)
 
         self.right_panel = self._build_library_panel()
-        self.right_panel.set_size_request(280, -1)
+        self.right_panel.set_size_request(286, -1)
         self.right_panel.set_hexpand(False)
         self.right_panel.set_vexpand(True)
 
@@ -443,26 +499,34 @@ class MiraBoxApp:
         return body
 
     # ------------------------------------------------------------------
-    # scenes panel
+    # left sidebar — scenes
     # ------------------------------------------------------------------
     def _build_scenes_panel(self):
         panel = _box(spacing=10)
-        panel.add_css_class("panel")
-        panel.set_hexpand(False)
-        panel.set_vexpand(True)
+        panel.add_css_class("app-sidebar")
+        panel.add_css_class("left")
+        panel.set_margin_top(0)
+        panel.set_margin_bottom(0)
 
-        head = _box(horizontal=True, spacing=10)
-        head.append(_heading_caps("ESCENAS"))
-        head.append(_label("0", cls="pill"))
-        self.scene_count = head.get_last_child()
-        sp = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        # Header with title, count badge, add button and clean overflow menu
+        head = _box(horizontal=True, spacing=6)
+        head.set_margin_top(12)
+        head.set_margin_start(14)
+        head.set_margin_end(10)
+        head.append(_label("Escenas", cls="heading", xalign=0.0))
+        self.scene_count = _label("0", cls="count-badge")
+        self.scene_count.set_valign(Gtk.Align.CENTER)
+        head.append(self.scene_count)
+        sp = _box(horizontal=True)
         sp.set_hexpand(True)
         head.append(sp)
+        head.append(_icon_button("list-add-symbolic", "Nueva escena", self._add_scene))
+        head.append(self._build_scene_menu())
         panel.append(head)
 
         self.scene_list = Gtk.ListBox()
         self.scene_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
-        self.scene_list.set_hexpand(True)
+        self.scene_list.add_css_class("navigation-sidebar")
         self.scene_list.set_vexpand(True)
         self.scene_list.connect("selected-rows-changed", self._on_scene_rows_changed)
         scene_scroll = Gtk.ScrolledWindow()
@@ -472,72 +536,90 @@ class MiraBoxApp:
         scene_scroll.set_child(self.scene_list)
         panel.append(scene_scroll)
 
-        controls = _box(horizontal=True, spacing=4)
-        controls.set_margin_bottom(10)
-        add_btn = _button("+", self._add_scene, cls="primary")
-        add_btn.set_size_request(34, -1)
-        controls.append(add_btn)
-        controls.append(_button("Duplicar", self._duplicate_scene, cls="tonal"))
-        controls.append(self._build_scene_menu())
-        panel.append(controls)
+        # Footer controls: presets button + collapsible auto-switch
+        foot = _box(spacing=10)
+        foot.set_margin_start(12)
+        foot.set_margin_end(12)
+        foot.set_margin_bottom(12)
 
-        panel.append(_button("Presets populares…", self._open_presets, cls="tonal"))
+        presets_btn = Gtk.Button()
+        presets_content = Adw.ButtonContent(label="Presets populares…", icon_name="view-grid-symbolic")
+        presets_btn.set_child(presets_content)
+        presets_btn.connect("clicked", lambda *_a: self._open_presets())
+        foot.append(presets_btn)
 
-        panel.append(_heading_caps("DISPOSITIVO"))
-        device_card = _box(spacing=4)
-        device_card.add_css_class("device-card")
-        t = _label("MiraBox 293S", cls="tile-title")
-        t.set_xalign(0.0)
-        device_card.append(t)
-        sub = _label(DEVICE_SUBTITLE, cls="help-caption")
-        sub.set_xalign(0.0)
-        device_card.append(sub)
-        usb_chip = _label("USB", cls="chip-usb")
-        usb_chip.set_halign(Gtk.Align.START)
-        device_card.append(usb_chip)
-        panel.append(device_card)
+        link_box = Gtk.ListBox()
+        link_box.set_selection_mode(Gtk.SelectionMode.NONE)
+        link_box.add_css_class("boxed-list")
 
-        panel.append(_heading_caps("CAMBIO AUTOMÁTICO"))
+        self.link_expander = Adw.ExpanderRow()
+        self.link_expander.set_title("Cambio automático")
+        self.link_expander.set_subtitle("Sin vincular")
+
+        link_row = Adw.ActionRow()
+        link_row.set_title("Proceso")
         self.link_entry = Gtk.Entry()
-        self.link_entry.set_margin_top(6)
-        self.link_entry.set_margin_bottom(6)
-        self.link_entry.set_placeholder_text("Proceso de la app (ej. obs)")
-        panel.append(self.link_entry)
-        panel.append(_button("Guardar vínculo", self._save_scene_link, cls="tonal"))
+        self.link_entry.set_placeholder_text("ej. obs, firefox")
+        self.link_entry.set_valign(Gtk.Align.CENTER)
+        self.link_entry.set_hexpand(True)
+        self.link_entry.connect("activate", lambda *_a: self._save_scene_link())
+        link_row.add_suffix(self.link_entry)
+        self.link_expander.add_row(link_row)
 
-        footer = _label("Gestiona escenas y vincúlalas\na aplicaciones de escritorio.", cls="help-caption")
-        footer.set_xalign(0.0)
-        footer.set_margin_top(12)
-        footer.set_valign(Gtk.Align.END)
-        panel.append(footer)
+        save_row = Adw.ActionRow()
+        save_link_btn = Gtk.Button(label="Guardar vínculo")
+        save_link_btn.add_css_class("suggested-action")
+        save_link_btn.set_valign(Gtk.Align.CENTER)
+        save_link_btn.set_hexpand(True)
+        save_link_btn.connect("clicked", lambda *_a: self._save_scene_link())
+        save_row.set_child(save_link_btn)
+        save_row.set_margin_top(4)
+        save_row.set_margin_bottom(4)
+        save_row.set_margin_start(8)
+        save_row.set_margin_end(8)
+        self.link_expander.add_row(save_row)
+
+        link_box.append(self.link_expander)
+        foot.append(link_box)
+        panel.append(foot)
         return panel
 
     def _build_scene_menu(self):
         popover = Gtk.Popover()
-        popover.set_has_arrow(False)
-        content = _box(spacing=4)
-        content.set_margin_top(8)
-        content.set_margin_bottom(8)
-        content.set_margin_start(8)
-        content.set_margin_end(8)
-        for text, handler in (
-            ("Renombrar escena", self._rename_scene),
-            ("Duplicar escena", self._duplicate_scene),
-            ("Eliminar escena", self._delete_scene),
-            ("Exportar escena…", self._export_scene),
-            ("Importar escena…", self._import_scene),
-        ):
-            button = Gtk.Button(label=text)
-            button.add_css_class("ghost-btn")
-            button.set_halign(Gtk.Align.FILL)
+        popover.set_has_arrow(True)
+        content = _box(spacing=2)
+        content.set_margin_top(6)
+        content.set_margin_bottom(6)
+        content.set_margin_start(6)
+        content.set_margin_end(6)
+
+        def add_item(text, handler, icon_name, destructive=False):
+            button = Gtk.Button()
+            button.add_css_class("flat")
+            if destructive:
+                button.add_css_class("destructive-action")
+            row = _box(horizontal=True, spacing=8)
+            row.append(Gtk.Image.new_from_icon_name(icon_name))
+            lbl = _label(text, xalign=0.0)
+            lbl.set_hexpand(True)
+            row.append(lbl)
+            button.set_child(row)
             button.connect("clicked", lambda *_a, h=handler, p=popover: self._menu_action(p, h))
             content.append(button)
+
+        add_item("Renombrar escena", self._rename_scene, "document-edit-symbolic")
+        add_item("Duplicar escena", self._duplicate_scene, "edit-copy-symbolic")
+        content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        add_item("Importar escena…", self._import_scene, "document-open-symbolic")
+        add_item("Exportar escena…", self._export_scene, "document-save-as-symbolic")
+        content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        add_item("Eliminar escena", self._delete_scene, "user-trash-symbolic", destructive=True)
+
         popover.set_child(content)
         menu_btn = Gtk.MenuButton(popover=popover)
-        menu_btn.set_label("⋯")
-        menu_btn.add_css_class("ghost-btn")
-        menu_btn.set_tooltip_text("Acciones de escena")
-        menu_btn.set_size_request(34, -1)
+        menu_btn.set_icon_name("view-more-symbolic")
+        menu_btn.set_has_frame(False)
+        menu_btn.set_tooltip_text("Opciones de escena")
         return menu_btn
 
     def _menu_action(self, popover, handler):
@@ -548,258 +630,296 @@ class MiraBoxApp:
         handler()
 
     # ------------------------------------------------------------------
-    # center deck
+    # center — scene header + unified pagination + 5x3 hardware deck + inspector
     # ------------------------------------------------------------------
     def _build_center(self):
-        panel = _box(spacing=8)
+        panel = _box(spacing=14)
+        panel.set_margin_top(14)
+        panel.set_margin_bottom(14)
+        panel.set_margin_start(18)
+        panel.set_margin_end(18)
         panel.set_hexpand(True)
         panel.set_vexpand(True)
-        panel.set_margin_bottom(0)
 
-        header = _box(horizontal=True, spacing=12)
-        self.scene_heading = _label("Default", cls="scene-heading")
-        self.scene_heading.set_margin_top(2)
+        # Unified scene + pagination header row
+        header = _box(horizontal=True, spacing=10)
+        self.scene_heading = _label("Default", cls="title-3", xalign=0.0)
+        self.scene_heading.set_ellipsize(3)
+        header.append(self.scene_heading)
+
         self.page_chip = _label("Página 1", cls="page-chip")
         self.page_chip.set_valign(Gtk.Align.CENTER)
-        header.append(self.scene_heading)
         header.append(self.page_chip)
 
-        spacer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        spacer = _box(horizontal=True)
         spacer.set_hexpand(True)
         header.append(spacer)
-        header.append(_button("＋ Página", self._add_page, cls="tonal"))
-        header.append(_button("Renombrar", self._rename_page, cls="tonal"))
+
+        # Grouped pagination controls (.linked)
+        pager = _box(horizontal=True, spacing=0)
+        pager.add_css_class("linked")
+        self.prev_page = _icon_button("go-previous-symbolic", "Página anterior", lambda: self._change_page(-1), [])
+        pager.append(self.prev_page)
+        self.page_pills = _box(horizontal=True, spacing=0)
+        pager.append(self.page_pills)
+        self.next_page = _icon_button("go-next-symbolic", "Página siguiente", lambda: self._change_page(1), [])
+        pager.append(self.next_page)
+        pager.append(_icon_button("list-add-symbolic", "Añadir página", self._add_page, []))
+        header.append(pager)
+
+        header.append(_icon_button("document-edit-symbolic", "Renombrar página", self._rename_page))
         panel.append(header)
 
-        # deck
-        deck_panel = _box(spacing=6)
-        deck_panel.add_css_class("panel")
-        deck_panel.set_hexpand(True)
-        deck_panel.set_vexpand(True)
-        self.deck = deck_panel
+        # Centered hardware deck canvas
+        deck_wrap = _box()
+        deck_wrap.set_vexpand(True)
+        deck_wrap.set_hexpand(True)
+        deck_wrap.set_valign(Gtk.Align.CENTER)
+        deck_wrap.set_halign(Gtk.Align.CENTER)
 
-        inner = _box(spacing=8)
-        inner.set_margin_start(8)
-        inner.set_margin_end(8)
-        inner.set_margin_top(8)
-        inner.set_margin_bottom(8)
-        inner.set_vexpand(True)
-        inner.set_hexpand(False)
-        inner.set_halign(Gtk.Align.CENTER)
-        inner.set_valign(Gtk.Align.CENTER)
+        deck_bezel = _box()
+        deck_bezel.add_css_class("deck-bezel")
+        self.deck = deck_bezel
 
         self.tile_grid = Gtk.Grid()
-        self.tile_grid.set_column_spacing(7)
-        self.tile_grid.set_row_spacing(7)
-        inner.append(self.tile_grid)
+        self.tile_grid.set_column_spacing(10)
+        self.tile_grid.set_row_spacing(10)
+        deck_bezel.append(self.tile_grid)
         self._build_tiles()
 
-        deck_panel.append(inner)
-        panel.append(deck_panel)
+        # Fallback drop target on bezel -> assigns to currently selected key
+        bezel_drop = Gtk.DropTarget.new(str, Gdk.DragAction.COPY)
+        bezel_drop.connect("drop", lambda *_a: self._drop_on_key(self.selected_key))
+        deck_bezel.add_controller(bezel_drop)
 
-        # drop target on the whole deck
-        drop = Gtk.DropTarget(actions=Gdk.DragAction.COPY)
-        drop.connect("drop", lambda *_a: self._drop_on_deck())
-        deck_panel.add_controller(drop)
+        deck_wrap.append(deck_bezel)
+        panel.append(deck_wrap)
 
-        # page row
-        page_row = _box(horizontal=True, spacing=6)
-        page_row.set_margin_top(2)
-        page_row.set_margin_bottom(10)
-        self.prev_page = _button("‹", lambda: self._change_page(-1), cls="round-btn")
-        self.next_page = _button("›", lambda: self._change_page(1), cls="round-btn")
-        page_row.append(self.prev_page)
-        self.page_pills = _box(horizontal=True, spacing=4)
-        self.page_pills.set_hexpand(True)
-        self.page_pills.set_halign(Gtk.Align.CENTER)
-        page_row.append(self.page_pills)
-        page_row.append(self.next_page)
-        page_row.append(_button("Exportar escena", self._export_scene, cls="tonal"))
-        panel.append(page_row)
-
-        # properties card
-        self.props_card = _box(spacing=10)
-        self.props_card.add_css_class("prop-card")
-
-        head = _box(horizontal=True, spacing=10)
-        self.props_title = Gtk.Label(label="PROPIEDADES · TECLA 1")
-        self.props_title.add_css_class("panel-heading")
-        self.props_title.set_halign(Gtk.Align.START)
-        self.props_key_chip = _label("Tecla 1", cls="pill")
-        self.props_key_chip.set_valign(Gtk.Align.CENTER)
-        head.append(self.props_title)
-        sp = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        sp.set_hexpand(True)
-        head.append(sp)
-        head.append(self.props_key_chip)
-        self.props_card.append(head)
-
-        inner2 = _box(horizontal=True, spacing=14)
-        inner2.set_margin_top(4)
-
-        grid = Gtk.Grid()
-        grid.set_row_spacing(10)
-        grid.set_column_spacing(12)
-        grid.set_hexpand(True)
-
-        self.title_label = _label("TÍTULO", cls="field-label")
-        self.title_entry = Gtk.Entry()
-        self.title_entry.set_placeholder_text("Etiqueta de la tecla")
-        self.title_entry.set_hexpand(True)
-        grid.attach(self.title_label, 0, 0, 1, 1)
-        grid.attach(self.title_entry, 1, 0, 1, 1)
-        self.title_entry.connect("changed", lambda *_a: self._property_changed())
-
-        self.function_store = Gio.ListStore.new(Gtk.StringObject)
-        for _g, label, _kind in FUNCTIONS:
-            self.function_store.append(Gtk.StringObject.new(label))
-        self.function_dropdown = Gtk.DropDown(model=self.function_store)
-        self.function_dropdown.set_hexpand(True)
-        self.function_dropdown.connect("notify::selected", self._on_kind_changed)
-
-        self.function_label = _label("FUNCIÓN", cls="field-label")
-        grid.attach(self.function_label, 0, 1, 1, 1)
-        grid.attach(self.function_dropdown, 1, 1, 1, 1)
-
-        self.value_label = _label("VALOR", cls="field-label")
-        self.value_entry = Gtk.Entry()
-        self.value_entry.set_placeholder_text("Valor de la acción")
-        self.value_entry.set_hexpand(True)
-        grid.attach(self.value_label, 0, 2, 1, 1)
-        grid.attach(self.value_entry, 1, 2, 1, 1)
-        self.value_entry.connect("changed", lambda *_a: self._property_changed())
-
-        inner2.append(grid)
-
-        buttons = _box(spacing=6)
-        buttons.set_size_request(150, -1)
-        buttons.set_valign(Gtk.Align.START)
-        self.icon_button = _button("Elegir icono…", self._choose_icon, cls="tonal")
-        self.icon_button.set_hexpand(True)
-        self.flow_button = _button("Editar Operation Flow…", self._open_flow_dialog, cls="tonal")
-        self.flow_button.set_hexpand(True)
-        self.copy_button = _button("Copiar", self._copy_key, cls="tonal")
-        self.copy_button.set_hexpand(True)
-        self.paste_button = _button("Pegar", self._paste_key, cls="tonal")
-        self.paste_button.set_hexpand(True)
-        self.delete_button = _button("Eliminar", self._delete_key, cls="danger")
-        self.delete_button.set_hexpand(True)
-        for b in (self.icon_button, self.flow_button, self.copy_button, self.paste_button, self.delete_button):
-            buttons.append(b)
-
-        inner2.append(buttons)
-        self.props_card.append(inner2)
-        panel.append(self.props_card)
+        # Key Inspector (.card + native .boxed-list)
+        panel.append(self._build_inspector())
         return panel
 
     def _build_tiles(self):
         for i in range(1, KEYS + 1):
             tile = Gtk.Button()
             tile.add_css_class("tile-btn")
-            tile.set_size_request(85, 85)
+            tile.set_size_request(88, 88)
             tile.set_halign(Gtk.Align.CENTER)
+            tile.set_tooltip_text(f"Tecla {i}")
             tile.connect("clicked", lambda *_a, n=i: self._select_key(n))
+
+            # Direct drag-and-drop onto any individual physical key
+            drop = Gtk.DropTarget.new(str, Gdk.DragAction.COPY)
+            drop.connect("enter", lambda *_a, btn=tile: btn.add_css_class("drop-hover") or Gdk.DragAction.COPY)
+            drop.connect("leave", lambda *_a, btn=tile: btn.remove_css_class("drop-hover"))
+            drop.connect("drop", lambda *_a, n=i, btn=tile: self._handle_tile_drop(n, btn))
+            tile.add_controller(drop)
+
             self.tile_grid.attach(tile, (i - 1) % 5, (i - 1) // 5, 1, 1)
             self.tiles[i] = tile
 
-    def _drop_on_deck(self):
+    def _handle_tile_drop(self, key_num, tile_btn):
+        tile_btn.remove_css_class("drop-hover")
+        return self._drop_on_key(key_num)
+
+    def _drop_on_key(self, key_num):
         function = self._drag_function
         self._drag_function = None
         if function is None:
-            return True
+            return False
+        self.selected_key = key_num
         self._assign_function(*function)
         return True
 
+    def _build_inspector(self):
+        card = _box(spacing=12)
+        card.add_css_class("card")
+        card.add_css_class("inspector-card")
+        self.props_card = card
+
+        # Inspector header: key title + compact icon actions
+        head = _box(horizontal=True, spacing=6)
+        self.props_title = _label("Tecla 1", cls="heading", xalign=0.0)
+        self.props_title.set_hexpand(True)
+        head.append(self.props_title)
+
+        self.copy_button = _icon_button("edit-copy-symbolic", "Copiar configuración de tecla", self._copy_key)
+        self.paste_button = _icon_button("edit-paste-symbolic", "Pegar en esta tecla", self._paste_key)
+        self.paste_button.set_sensitive(False)
+        self.delete_button = _icon_button("user-trash-symbolic", "Limpiar tecla", self._delete_key, ["flat", "destructive-action"])
+        head.append(self.copy_button)
+        head.append(self.paste_button)
+        head.append(self.delete_button)
+        card.append(head)
+
+        body = _box(horizontal=True, spacing=16)
+
+        # Left column: icon preview + compact change/clear controls
+        icon_col = _box(spacing=6)
+        icon_col.set_valign(Gtk.Align.CENTER)
+        icon_col.set_size_request(104, -1)
+
+        self.icon_preview_img = Gtk.Image()
+        self.icon_preview_img.set_pixel_size(56)
+        self.icon_preview_btn = Gtk.Button()
+        self.icon_preview_btn.add_css_class("icon-preview-btn")
+        self.icon_preview_btn.set_tooltip_text("Elegir icono…")
+        self.icon_preview_btn.set_child(self.icon_preview_img)
+        self.icon_preview_btn.set_halign(Gtk.Align.CENTER)
+        self.icon_preview_btn.connect("clicked", lambda *_a: self._choose_icon())
+        icon_col.append(self.icon_preview_btn)
+
+        icon_btns = _box(horizontal=True, spacing=4)
+        icon_btns.set_halign(Gtk.Align.CENTER)
+        self.icon_button = Gtk.Button(label="Icono…")
+        self.icon_button.add_css_class("flat")
+        self.icon_button.set_tooltip_text("Elegir imagen para esta tecla")
+        self.icon_button.connect("clicked", lambda *_a: self._choose_icon())
+        self.clear_icon_btn = _icon_button("edit-clear-symbolic", "Quitar icono", self._clear_icon)
+        icon_btns.append(self.icon_button)
+        icon_btns.append(self.clear_icon_btn)
+        icon_col.append(icon_btns)
+        body.append(icon_col)
+
+        # Right column: native Libadwaita boxed-list form
+        form_box = Gtk.ListBox()
+        form_box.set_selection_mode(Gtk.SelectionMode.NONE)
+        form_box.add_css_class("boxed-list")
+        form_box.set_hexpand(True)
+        form_box.set_valign(Gtk.Align.CENTER)
+
+        self.title_entry = Adw.EntryRow(title="Título")
+        self.title_entry.set_show_apply_button(False)
+        self.title_entry.connect("changed", lambda *_a: self._property_changed())
+        form_box.append(self.title_entry)
+
+        self.function_dropdown = Adw.ComboRow(title="Acción")
+        self.function_dropdown.set_model(Gtk.StringList.new(self._kind_labels))
+        self.function_dropdown.connect("notify::selected", self._on_kind_changed)
+        form_box.append(self.function_dropdown)
+
+        self.value_entry = Adw.EntryRow(title="Valor / Destino")
+        self.value_entry.set_show_apply_button(False)
+        self.value_entry.connect("changed", lambda *_a: self._property_changed())
+        self.flow_button = Gtk.Button(label="Editar pasos…")
+        self.flow_button.set_valign(Gtk.Align.CENTER)
+        self.flow_button.set_visible(False)
+        self.flow_button.connect("clicked", lambda *_a: self._open_flow_dialog())
+        self.value_entry.add_suffix(self.flow_button)
+        form_box.append(self.value_entry)
+
+        body.append(form_box)
+        card.append(body)
+        return card
+
     # ------------------------------------------------------------------
-    # library panel
+    # right sidebar — grouped action library
     # ------------------------------------------------------------------
     def _build_library_panel(self):
         panel = _box(spacing=10)
-        panel.add_css_class("panel")
-        panel.set_hexpand(False)
-        panel.set_vexpand(True)
+        panel.add_css_class("app-sidebar")
+        panel.add_css_class("right")
 
-        panel.append(_heading_caps("BIBLIOTECA DE FUNCIONES"))
+        top = _box(spacing=8)
+        top.set_margin_top(12)
+        top.set_margin_start(14)
+        top.set_margin_end(14)
+        top.append(_label("Acciones", cls="heading", xalign=0.0))
 
-        self.function_search = Gtk.Entry()
-        self.function_search.set_placeholder_text("Buscar función…")
-        self.function_search.connect("changed", lambda *_a: self._fill_library())
-        panel.append(self.function_search)
+        self.function_search = Gtk.SearchEntry()
+        self.function_search.set_placeholder_text("Buscar acción…")
+        self.function_search.connect("search-changed", lambda *_a: self._fill_library())
+        top.append(self.function_search)
 
-        categories = ["Todas", "Stream Dock", "Toolbox", "Multimedia", "Device"]
-        self.category_store = Gio.ListStore.new(Gtk.StringObject)
-        for cat in categories:
-            self.category_store.append(Gtk.StringObject.new(cat))
-        self.category_dropdown = Gtk.DropDown(model=self.category_store)
+        self.category_dropdown = Gtk.DropDown.new_from_strings(CATEGORIES)
         self.category_dropdown.connect("notify::selected", lambda *_a: self._fill_library())
         self.category_dropdown.set_selected(0)
-        panel.append(self.category_dropdown)
+        top.append(self.category_dropdown)
+        panel.append(top)
 
         self.library_list = Gtk.ListBox()
         self.library_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
-        self.library_list.set_hexpand(True)
-        self.library_list.set_vexpand(True)
+        self.library_list.add_css_class("navigation-sidebar")
         self.library_list.connect("row-activated", lambda *_a: self._assign_selected_row())
+
         lib_scroll = Gtk.ScrolledWindow()
         lib_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         lib_scroll.set_vexpand(True)
         lib_scroll.set_hexpand(True)
+        lib_scroll.set_margin_bottom(8)
         lib_scroll.set_child(self.library_list)
         panel.append(lib_scroll)
-
-        caption = _label("Haz doble clic en una función\npara asignarla a la tecla seleccionada.", cls="help-caption")
-        caption.set_xalign(0.0)
-        panel.append(caption)
-        panel.append(_button("Añadir a tecla seleccionada", self._assign_selected_row, cls="primary"))
         return panel
 
     def _fill_library(self):
-        # rebuild rows each time — keeps selection/search state simple
-        row = self.library_list.get_first_child()
-        rows = []
-        while row is not None:
-            rows.append(row)
-            row = row.get_next_sibling()
-        for row in rows:
-            try:
-                self.library_list.remove(row)
-            except Exception:
-                pass
-        category = "Todas"
-        if self.category_dropdown.get_selected() >= 0:
-            item = self.category_dropdown.get_selected_item()
-            if item is not None:
-                category = item.get_string()
-        query = self.function_search.get_text().strip().casefold()
+        _clear_listbox(self.library_list)
         self.visible_functions = []
+        self._row_to_function = {}
+
+        cat_idx = self.category_dropdown.get_selected()
+        category = CATEGORIES[cat_idx] if 0 <= cat_idx < len(CATEGORIES) else "Todas"
+        query = self.function_search.get_text().strip().casefold()
+
+        last_group = None
         for group, label, kind in FUNCTIONS:
             if category != "Todas" and category != group:
                 continue
             if query and query not in f"{group} {label}".casefold():
                 continue
-            self.visible_functions.append((group, label, kind))
+            if group != last_group:
+                header_row = Gtk.ListBoxRow()
+                header_row.set_selectable(False)
+                header_row.set_activatable(False)
+                header_row.add_css_class("section-header-row")
+                header_row.set_child(_label(group.upper(), cls="section-kicker", xalign=0.0))
+                self.library_list.append(header_row)
+                last_group = group
+
+            func_tuple = (group, label, kind)
+            self.visible_functions.append(func_tuple)
+
             row = Gtk.ListBoxRow()
-            row.add_css_class("lib-row")
-            content = _box(spacing=2)
-            glabel = _label(group.upper(), cls="lib-group")
-            label_widget = _label(label, cls="lib-label")
-            label_widget.set_hexpand(True)
-            label_widget.set_xalign(0.0)
-            content.append(glabel)
-            content.append(label_widget)
+            content = _box(horizontal=True, spacing=10)
+            content.set_margin_top(4)
+            content.set_margin_bottom(4)
+            content.set_margin_start(4)
+            content.set_margin_end(2)
+
+            icon = Gtk.Image.new_from_icon_name(FUNCTION_ICONS.get(kind, "application-x-executable-symbolic"))
+            icon.set_pixel_size(16)
+            icon.add_css_class("dim-label")
+            content.append(icon)
+
+            lbl = _label(label, xalign=0.0)
+            lbl.set_hexpand(True)
+            lbl.set_ellipsize(3)
+            content.append(lbl)
+
+            add_btn = _icon_button(
+                "list-add-symbolic",
+                f"Asignar «{label}» a la tecla seleccionada",
+                lambda ft=func_tuple: self._assign_function(*ft),
+            )
+            add_btn.set_opacity(0.7)
+            content.append(add_btn)
+
             row.set_child(content)
-            row.set_tooltip_text(label)
+            row.set_tooltip_text(f"{label} — arrastra a una tecla o pulsa +")
+
             drag = Gtk.DragSource(actions=Gdk.DragAction.COPY)
-            drag.connect("prepare", lambda *_a, g=group, l=label, k=kind: self._on_library_drag(g, l, k))
+            drag.connect("prepare", lambda *_a, ft=func_tuple: self._on_library_drag(*ft))
             row.add_controller(drag)
+
+            self._row_to_function[row] = func_tuple
             self.library_list.append(row)
 
     def _on_library_drag(self, group, label, kind):
         self._drag_function = (group, label, kind)
-        return Gdk.ContentProvider.new_union([])
+        val = GObject.Value(str, kind)
+        return Gdk.ContentProvider.new_for_value(val)
 
     # ------------------------------------------------------------------
-    # property / device logic
+    # property / device getters
     # ------------------------------------------------------------------
     @property
     def scene(self):
@@ -816,7 +936,7 @@ class MiraBoxApp:
         return self.page["keys"]
 
     # ------------------------------------------------------------------
-    # refresh
+    # refresh views
     # ------------------------------------------------------------------
     def _refresh_all(self):
         self._refresh_scenes_panel()
@@ -825,55 +945,58 @@ class MiraBoxApp:
         self._refresh_properties()
         self._fill_library()
         self.scene_heading.set_text(self.data["selected_scene"])
-        self.page_chip.set_text(f"Página {self.scene['page'] + 1}")
-        self.link_entry.set_text(self.scene.get("linked_app", ""))
+        page_name = self.page.get("name") or f"Página {self.scene['page'] + 1}"
+        if page_name.startswith("Page "):
+            page_name = f"Página {page_name[5:]}"
+        self.page_chip.set_text(page_name)
+
+        linked = self.scene.get("linked_app", "").strip()
+        self.link_entry.set_text(linked)
+        self.link_expander.set_subtitle(f"Vinculada a: {linked}" if linked else "Sin vincular")
         self._schedule_upload()
 
     def _refresh_scenes_panel(self):
-        for row in list(self._scene_rows):
-            try:
-                self.scene_list.remove(row)
-            except Exception:
-                pass
+        _clear_listbox(self.scene_list)
+        self._scene_rows = []
+        self._scene_row_names = []
+        names = list(self.data["scenes"].keys())
+        selected = self.data["selected_scene"]
+        for name in names:
+            row = Gtk.ListBoxRow()
+            content = _box(spacing=2)
+            content.set_margin_top(6)
+            content.set_margin_bottom(6)
+            content.set_margin_start(6)
+            content.set_margin_end(6)
+
+            lbl = _label(name, xalign=0.0)
+            lbl.set_ellipsize(3)
+            content.append(lbl)
+
+            linked = self.data["scenes"][name].get("linked_app", "").strip()
+            if linked:
+                sub = _label(f"App: {linked}", cls="caption dim-label", xalign=0.0)
+                sub.set_ellipsize(3)
+                content.append(sub)
+
+            row.set_child(content)
+            self.scene_list.append(row)
+            self._scene_rows.append(row)
+            self._scene_row_names.append(name)
+
+        self.scene_count.set_text(str(len(names)))
         try:
-            self._scene_rows = []
-            self._scene_row_names = []
-            names = list(self.data["scenes"].keys())
-            selected = self.data["selected_scene"]
-            for name in names:
-                row = Gtk.ListBoxRow()
-                row.add_css_class("scene-row")
-                content = _box(horizontal=True, spacing=8)
-                dot = _label("●", cls="scene-dot")
-                text = _label(name)
-                text.set_hexpand(True)
-                text.set_xalign(0.0)
-                check = _label("✓", cls="scene-check")
-                is_selected = name == selected
-                dot.set_visible(is_selected)
-                check.set_visible(is_selected)
-                content.append(dot)
-                content.append(text)
-                content.append(check)
-                row.set_child(content)
-                self.scene_list.append(row)
-                self._scene_rows.append(row)
-                self._scene_row_names.append(name)
-            self.scene_count.set_text(str(len(names)))
-            try:
-                idx = names.index(selected)
-                self.scene_list.select_row(self._scene_rows[idx])
-            except (ValueError, IndexError):
-                pass
-        except Exception:
-            self._scene_rows = []
+            idx = names.index(selected)
+            self.scene_list.select_row(self._scene_rows[idx])
+        except (ValueError, IndexError):
+            pass
 
     def _on_scene_rows_changed(self, listbox, *_args):
         selected = listbox.get_selected_row()
         if selected is None:
             return
         try:
-            idx = list(self._scene_rows).index(selected)
+            idx = self._scene_rows.index(selected)
         except ValueError:
             return
         if idx >= len(self._scene_row_names):
@@ -885,24 +1008,14 @@ class MiraBoxApp:
             self._refresh_all()
 
     def _refresh_page_pills(self):
-        pills = []
-        child = self.page_pills.get_first_child()
-        while child is not None:
-            pills.append(child)
-            child = child.get_next_sibling()
-        for c in pills:
-            try:
-                c.unparent()
-            except Exception:
-                pass
-        for idx, page in enumerate(self.scene["pages"]):
-            pill = Gtk.Button(label=str(idx + 1))
-            pill.add_css_class("pill")
+        _clear_box(self.page_pills)
+        for idx, _page in enumerate(self.scene["pages"]):
+            btn = Gtk.Button(label=str(idx + 1))
+            btn.set_tooltip_text(f"Ir a página {idx + 1}")
             if idx == self.scene["page"]:
-                pill.add_css_class("active")
-            pill.set_hexpand(False)
-            pill.connect("clicked", lambda *_a, n=idx: self._goto_page(n))
-            self.page_pills.append(pill)
+                btn.add_css_class("suggested-action")
+            btn.connect("clicked", lambda *_a, n=idx: self._goto_page(n))
+            self.page_pills.append(btn)
 
     def _refresh_keys(self):
         for i, tile in self.tiles.items():
@@ -911,8 +1024,10 @@ class MiraBoxApp:
                 tile.add_css_class("selected")
             item = self.keys[str(i)]
             image = Gtk.Image()
-            image.set_size_request(85, 85)
+            image.set_pixel_size(84)
             tile.set_child(image)
+            label_tip = item.get("label") or f"Tecla {i}"
+            tile.set_tooltip_text(f"Tecla {i} · {label_tip}")
             try:
                 path = core.render_key(i, item, self.data["settings"])
                 image.set_from_file(str(path))
@@ -924,52 +1039,72 @@ class MiraBoxApp:
         try:
             item = self.keys[str(self.selected_key)]
             kind = item.get("kind", "none")
-            self.props_title.set_text(f"PROPIEDADES · TECLA {self.selected_key}")
-            self.props_key_chip.set_text(f"Tecla {self.selected_key}")
+            self.props_title.set_text(f"Tecla {self.selected_key}")
             self.title_entry.set_text(item.get("label", ""))
             self.value_entry.set_text(item.get("value", ""))
-            labels = [label for _g, label, _k in FUNCTIONS]
-            mapping = {kind: label for _g, label, kind in FUNCTIONS}
-            label = mapping.get(kind)
-            if label in labels:
-                self.function_dropdown.set_selected(labels.index(label))
-            else:
-                try:
-                    self.function_dropdown.set_selected(-1)
-                except Exception:
-                    pass
-            self.flow_button.set_visible(kind == "sequence")
+
+            idx = self._kind_list.index(kind) if kind in self._kind_list else 0
+            self.function_dropdown.set_selected(idx)
+
+            hint = VALUE_HINTS.get(kind, "Valor / Destino")
+            self.value_entry.set_title(hint if kind not in NO_VALUE_KINDS else "Parámetro (no requerido)")
             self.value_entry.set_sensitive(kind not in NO_VALUE_KINDS)
+            self.flow_button.set_visible(kind == "sequence")
+
+            # Icon preview (recolored so dark SVGs/PNGs stay sharp)
+            icon_path = item.get("icon", "")
+            preview = core.get_preview_icon_path(icon_path) if icon_path else None
+            if preview and preview.is_file():
+                self.icon_preview_img.set_from_file(str(preview))
+                self.clear_icon_btn.set_visible(True)
+            else:
+                self.icon_preview_img.set_from_icon_name(
+                    FUNCTION_ICONS.get(kind, "image-x-generic-symbolic")
+                )
+                self.clear_icon_btn.set_visible(bool(icon_path))
+
+            self.paste_button.set_sensitive(self._clipboard_key is not None)
         finally:
             self._loading_props = False
 
-    def _fill_library_selection(self):
-        # nothing needed; ListBox selection styling is automatic
-        pass
-
     # ------------------------------------------------------------------
-    # geometry / status
+    # status / feedback (Toasts + header pill + footer)
     # ------------------------------------------------------------------
     def _set_status(self, text):
         self._status_text = text
-        if self.status_label is not None:
+        if getattr(self, "status_label", None) is not None:
             self.status_label.set_text(text)
 
-    def _set_pill(self, state):
-        for cls in ("green", "gold", "red"):
+    def _toast(self, message, timeout=3):
+        if self._toast_overlay is None:
+            return
+        toast = Adw.Toast(title=message)
+        toast.set_timeout(timeout)
+        self._toast_overlay.add_toast(toast)
+
+    def _set_pill(self, state, subtitle=None):
+        for cls in ("connected", "searching", "offline"):
             self.pill_dot.remove_css_class(cls)
         if state == "connected":
-            self.pill_dot.add_css_class("green")
-            self.pill_dot.set_text("●")
+            self.pill_spinner.stop()
+            self.pill_spinner.set_visible(False)
+            self.pill_dot.set_visible(True)
+            self.pill_dot.add_css_class("connected")
             self.pill_text.set_text("Conectado")
+            self._window_title.set_subtitle(subtitle or DEVICE_LABEL)
         elif state == "searching":
-            self.pill_dot.add_css_class("gold")
-            self.pill_dot.set_text("⏳")
-            self.pill_text.set_text("Buscando")
+            self.pill_dot.set_visible(False)
+            self.pill_spinner.set_visible(True)
+            self.pill_spinner.start()
+            self.pill_text.set_text("Buscando…")
+            self._window_title.set_subtitle(DEVICE_LABEL)
         else:
-            self.pill_dot.add_css_class("red")
-            self.pill_dot.set_text("⚠")
-            self.pill_text.set_text("Sin dispositivo")
+            self.pill_spinner.stop()
+            self.pill_spinner.set_visible(False)
+            self.pill_dot.set_visible(True)
+            self.pill_dot.add_css_class("offline")
+            self.pill_text.set_text("Desconectado")
+            self._window_title.set_subtitle(f"{DEVICE_LABEL} · Sin conexión")
 
     # ------------------------------------------------------------------
     # device
@@ -1007,8 +1142,9 @@ class MiraBoxApp:
             if errors:
                 self.events.put(("status", f"No se pudieron cargar las teclas: {', '.join(map(str, errors))}"))
             if uploaded:
-                self.events.put(("status", f"Pantalla actualizada · {len(uploaded)} teclas"))
-            self.events.put(("connected", f"Conectado · firmware {device.firmware_version or 'HSV293S'}"))
+                self.events.put(("uploaded", f"Pantalla actualizada · {len(uploaded)} teclas"))
+            fw = getattr(device, "firmware_version", None) or "HSV293S"
+            self.events.put(("connected", f"Conectado · firmware {fw}"))
         except Exception as exc:
             self.events.put(("status", str(exc)))
 
@@ -1054,7 +1190,9 @@ class MiraBoxApp:
                 if kind == "run":
                     self.run_action(payload)
                 elif kind == "connected":
-                    self._set_pill("connected")
+                    self._set_pill("connected", payload)
+                    self._set_status(payload)
+                elif kind == "uploaded":
                     self._set_status(payload)
                 elif kind == "status":
                     self._set_pill("offline")
@@ -1062,18 +1200,15 @@ class MiraBoxApp:
                 elif kind == "update_available":
                     self._show_update_banner(payload)
                 elif kind == "update_manual_none":
-                    self._set_status(f"MiraBox Control v{core.get_app_version()} está al día")
-                    self._show_info("Sin actualizaciones", f"Ya tienes la última versión (v{core.get_app_version()}).")
+                    msg = f"MiraBox Control v{core.get_app_version()} está al día"
+                    self._set_status(msg)
+                    self._toast(msg)
                 elif kind == "update_progress":
                     self._set_status(payload)
-                    if self._update_label is not None:
-                        self._update_label.set_text(payload)
+                    self._update_banner.set_title(payload)
                 elif kind == "update_installed":
                     self._update_busy = False
-                    if self._update_action_btn is not None:
-                        self._update_action_btn.set_sensitive(True)
-                    if self._update_banner is not None:
-                        self._update_banner.set_visible(False)
+                    self._update_banner.set_revealed(False)
                     self._set_status("Actualización instalada · reinicia para aplicar")
                     self._confirm(
                         "Actualización instalada",
@@ -1083,10 +1218,8 @@ class MiraBoxApp:
                     )
                 elif kind == "update_error":
                     self._update_busy = False
-                    if self._update_action_btn is not None:
-                        self._update_action_btn.set_sensitive(True)
                     self._set_status(payload)
-                    if self._pending_update is not None and self._update_label is not None:
+                    if self._pending_update is not None:
                         self._show_update_banner(self._pending_update)
                     self._show_info("Actualización", payload)
         except queue.Empty:
@@ -1094,7 +1227,7 @@ class MiraBoxApp:
         return True
 
     # ------------------------------------------------------------------
-    # auto-updater
+    # auto-updater (Adw.Banner)
     # ------------------------------------------------------------------
     def _maybe_check_updates(self):
         if self.data["settings"].get("auto_check_updates", True):
@@ -1118,6 +1251,7 @@ class MiraBoxApp:
             try:
                 info = core.check_for_updates()
             except Exception as exc:
+                logging.warning("Update check error: %s", exc)
                 if manual:
                     self.events.put(("update_error", f"No se pudo comprobar si hay actualizaciones: {exc}"))
                 return
@@ -1133,29 +1267,21 @@ class MiraBoxApp:
         if self._update_banner is None:
             return
         if info.get("mode") == "git":
-            self._update_label.set_text(
-                f"Hay {info['latest']} nuevos en el repositorio Git."
-            )
-            self._update_action_btn.set_label("Actualizar (git pull)")
+            self._update_banner.set_title(f"Hay {info['latest']} nuevos en el repositorio Git.")
+            self._update_banner.set_button_label("Actualizar (Git)")
         else:
-            self._update_label.set_text(
+            self._update_banner.set_title(
                 f"Nueva versión disponible: {info['latest']} (tienes v{info['current']})."
             )
-            self._update_action_btn.set_label("Actualizar")
-        self._update_action_btn.set_sensitive(not self._update_busy)
-        self._update_banner.set_visible(True)
-
-    def _open_update_url(self):
-        url = (self._pending_update or {}).get("url") or core.RELEASES_URL
-        webbrowser.open(url)
+            self._update_banner.set_button_label("Actualizar")
+        self._update_banner.set_revealed(True)
 
     def _apply_pending_update(self):
         info = self._pending_update
         if not info or self._update_busy:
             return
         self._update_busy = True
-        if self._update_action_btn is not None:
-            self._update_action_btn.set_sensitive(False)
+        self._update_banner.set_button_label("Actualizando…")
 
         def worker():
             try:
@@ -1223,7 +1349,7 @@ class MiraBoxApp:
                 core.media_action(kind)
             elif kind in ("volume_up", "volume_down", "mute", "mic_mute"):
                 core.audio_action(kind)
-            elif kind == "brightness_up" or kind == "brightness_down":
+            elif kind in ("brightness_up", "brightness_down"):
                 current = int(self.data["settings"].get("brightness", 80))
                 delta = 10 if kind == "brightness_up" else -10
                 self.set_brightness(core.change_brightness(current, delta))
@@ -1239,7 +1365,7 @@ class MiraBoxApp:
             self._refresh_all()
 
     def set_brightness(self, n):
-        n = max(0, min(100, int(n)))
+        n = max(0, min(100, int(round(n))))
         self.data["settings"]["brightness"] = n
         core.save_profile(self.data)
         if self.device:
@@ -1252,7 +1378,7 @@ class MiraBoxApp:
     def _check_app_scene(self):
         if not self._running:
             return False
-        if shutil.which("xdotool") and shutil.which("ps"):
+        if shutil.which("xdotool"):
             try:
                 pid = subprocess.check_output(
                     ["xdotool", "getwindowfocus", "getwindowpid"],
@@ -1271,45 +1397,8 @@ class MiraBoxApp:
         return True
 
     # ------------------------------------------------------------------
-    # properties actions
+    # file dialogs (Gtk.FileDialog — async, GC-safe)
     # ------------------------------------------------------------------
-    def _select_key(self, i):
-        self.selected_key = i
-        self._refresh_keys()
-        self._refresh_properties()
-        self._set_status(f"Tecla {i} seleccionada")
-
-    def _property_changed(self):
-        if self._loading_props:
-            return
-        item = self.keys[str(self.selected_key)]
-        item["label"] = self.title_entry.get_text()[:30]
-        item["value"] = self.value_entry.get_text()
-        core.save_profile(self.data)
-        self._refresh_keys()
-        self._schedule_upload()
-        self._set_status(f"Tecla {self.selected_key} · {item.get('label', '')}")
-
-    def _on_kind_changed(self, *_args):
-        if self._loading_props:
-            return
-        idx = self.function_dropdown.get_selected()
-        labels = [label for _g, label, _k in FUNCTIONS]
-        if idx is None or idx < 0 or idx >= len(labels):
-            return
-        label = labels[idx]
-        kind = CATALOG.get(label, "none")
-        item = self.keys[str(self.selected_key)]
-        item["kind"] = kind
-        self._refresh_properties()
-        core.save_profile(self.data)
-        self._refresh_keys()
-        self._schedule_upload()
-        if kind == "sequence":
-            self._open_flow_dialog()
-        if kind in ("app", "url", "hotkey", "text", "page_go", "scene"):
-            self.value_entry.grab_focus()
-
     def _make_file_filters(self, name, patterns):
         store = Gio.ListStore.new(Gtk.FileFilter)
         primary = Gtk.FileFilter()
@@ -1338,12 +1427,9 @@ class MiraBoxApp:
                 self._active_file_dialog = None
                 try:
                     file = dialog.open_finish(result)
-                    if file is not None:
-                        path = file.get_path()
-                        if path:
-                            on_path(path)
+                    if file is not None and file.get_path():
+                        on_path(file.get_path())
                 except GLib.Error:
-                    # User cancelled the dialog.
                     pass
                 except Exception as exc:
                     logging.exception("File open failed: %s", exc)
@@ -1364,10 +1450,8 @@ class MiraBoxApp:
                 return
             try:
                 file = widget.get_file()
-                if file is not None:
-                    path = file.get_path()
-                    if path:
-                        on_path(path)
+                if file is not None and file.get_path():
+                    on_path(file.get_path())
             except Exception as exc:
                 logging.exception("File open failed: %s", exc)
 
@@ -1389,12 +1473,9 @@ class MiraBoxApp:
                 self._active_file_dialog = None
                 try:
                     file = dialog.save_finish(result)
-                    if file is not None:
-                        path = file.get_path()
-                        if path:
-                            on_path(path)
+                    if file is not None and file.get_path():
+                        on_path(file.get_path())
                 except GLib.Error:
-                    # User cancelled the dialog.
                     pass
                 except Exception as exc:
                     logging.exception("File save failed: %s", exc)
@@ -1415,23 +1496,62 @@ class MiraBoxApp:
                 return
             try:
                 file = widget.get_file()
-                if file is not None:
-                    path = file.get_path()
-                    if path:
-                        on_path(path)
+                if file is not None and file.get_path():
+                    on_path(file.get_path())
             except Exception as exc:
                 logging.exception("File save failed: %s", exc)
 
         dlg.connect("response", respond)
         dlg.show()
 
+    # ------------------------------------------------------------------
+    # properties actions
+    # ------------------------------------------------------------------
+    def _select_key(self, i):
+        self.selected_key = i
+        self._refresh_keys()
+        self._refresh_properties()
+        self._set_status(f"Tecla {i} seleccionada")
+
+    def _property_changed(self):
+        if self._loading_props:
+            return
+        item = self.keys[str(self.selected_key)]
+        item["label"] = self.title_entry.get_text()[:30]
+        item["value"] = self.value_entry.get_text()
+        core.save_profile(self.data)
+        self._refresh_keys()
+        self._schedule_upload()
+        self._set_status(f"Tecla {self.selected_key} · {item.get('label', '')}")
+
+    def _on_kind_changed(self, *_args):
+        if self._loading_props:
+            return
+        idx = self.function_dropdown.get_selected()
+        if idx is None or idx < 0 or idx >= len(self._kind_list):
+            return
+        kind = self._kind_list[idx]
+        item = self.keys[str(self.selected_key)]
+        if item.get("kind") == kind:
+            return
+        item["kind"] = kind
+        core.save_profile(self.data)
+        self._refresh_properties()
+        self._refresh_keys()
+        self._schedule_upload()
+        if kind == "sequence":
+            self._open_flow_dialog()
+        elif kind in ("app", "url", "hotkey", "text", "page_go", "scene"):
+            self.value_entry.grab_focus()
+
     def _choose_icon(self):
         def apply_icon(path):
             self.keys[str(self.selected_key)]["icon"] = path
             core.save_profile(self.data)
             self._refresh_keys()
+            self._refresh_properties()
             self._schedule_upload()
-            self._set_status(f"Icono asignado · tecla {self.selected_key}")
+            self._toast(f"Icono asignado a tecla {self.selected_key}")
 
         self._open_file_dialog(
             "Seleccionar icono",
@@ -1441,9 +1561,18 @@ class MiraBoxApp:
             initial_dir=ASSET_DIR,
         )
 
+    def _clear_icon(self):
+        self.keys[str(self.selected_key)]["icon"] = ""
+        core.save_profile(self.data)
+        self._refresh_keys()
+        self._refresh_properties()
+        self._schedule_upload()
+        self._toast(f"Icono eliminado de tecla {self.selected_key}")
+
     def _copy_key(self):
         self._clipboard_key = json.loads(json.dumps(self.keys[str(self.selected_key)]))
-        self._set_status("Configuración copiada")
+        self.paste_button.set_sensitive(True)
+        self._toast(f"Tecla {self.selected_key} copiada")
 
     def _paste_key(self):
         if self._clipboard_key is not None:
@@ -1452,19 +1581,19 @@ class MiraBoxApp:
             self._refresh_keys()
             self._refresh_properties()
             self._schedule_upload()
-            self._set_status("Configuración pegada")
+            self._toast(f"Pegado en tecla {self.selected_key}")
 
     def _delete_key(self):
         self.keys[str(self.selected_key)] = core.key_default(self.selected_key)
         core.save_profile(self.data)
         self._refresh_all()
-        self._set_status("Tecla reiniciada")
+        self._toast(f"Tecla {self.selected_key} limpiada")
 
     # ------------------------------------------------------------------
-    # scene operations
+    # scene & page operations
     # ------------------------------------------------------------------
     def _add_scene(self):
-        self._prompt("Nueva escena", "Nombre de la escena:", "", "Añadir", self._do_add_scene)
+        self._prompt("Nueva escena", "Nombre de la escena", "", "Crear", self._do_add_scene)
 
     def _do_add_scene(self, name):
         name = name.strip()
@@ -1477,9 +1606,16 @@ class MiraBoxApp:
         self.data["selected_scene"] = name
         core.save_profile(self.data)
         self._refresh_all()
+        self._toast(f"Escena «{name}» creada")
 
     def _duplicate_scene(self):
-        self._prompt("Duplicar escena", "Nombre de la copia:", self.data["selected_scene"], "Duplicar", self._do_duplicate_scene)
+        self._prompt(
+            "Duplicar escena",
+            "Nombre de la copia",
+            f"{self.data['selected_scene']} (copia)",
+            "Duplicar",
+            self._do_duplicate_scene,
+        )
 
     def _do_duplicate_scene(self, name):
         name = name.strip()
@@ -1494,10 +1630,11 @@ class MiraBoxApp:
         self.data["selected_scene"] = name
         core.save_profile(self.data)
         self._refresh_all()
+        self._toast(f"Escena «{name}» duplicada")
 
     def _rename_scene(self):
         old = self.data["selected_scene"]
-        self._prompt("Renombrar escena", "Nuevo nombre:", old, "Renombrar",
+        self._prompt("Renombrar escena", "Nuevo nombre", old, "Renombrar",
                      lambda name: self._do_rename_scene(old, name))
 
     def _do_rename_scene(self, old, name):
@@ -1513,13 +1650,20 @@ class MiraBoxApp:
         self.data["selected_scene"] = name
         core.save_profile(self.data)
         self._refresh_all()
+        self._toast("Escena renombrada")
 
     def _delete_scene(self):
         if len(self.data["scenes"]) < 2:
             self._show_info("Escena principal", "Debe quedar al menos una escena.")
             return
         name = self.data["selected_scene"]
-        self._confirm("Eliminar escena", f"¿Eliminar «{name}»?", self._do_delete_scene, ok_text="Eliminar", destructive=True)
+        self._confirm(
+            "Eliminar escena",
+            f"Se eliminará «{name}» junto con todas sus páginas y teclas.",
+            self._do_delete_scene,
+            ok_text="Eliminar",
+            destructive=True,
+        )
 
     def _do_delete_scene(self):
         name = self.data["selected_scene"]
@@ -1527,18 +1671,22 @@ class MiraBoxApp:
         self.data["selected_scene"] = next(iter(self.data["scenes"]))
         core.save_profile(self.data)
         self._refresh_all()
+        self._toast(f"Escena «{name}» eliminada")
 
     def _add_page(self):
         n = len(self.scene["pages"]) + 1
         self.scene["pages"].append(
-            {"name": f"Page {n}", "keys": {str(i): core.key_default(i) for i in range(1, KEYS + 1)}}
+            {"name": f"Página {n}", "keys": {str(i): core.key_default(i) for i in range(1, KEYS + 1)}}
         )
         self._goto_page(len(self.scene["pages"]) - 1)
-        self._set_status(f"Página {n} creada")
+        self._toast(f"Página {n} añadida")
 
     def _rename_page(self):
         page = self.page
-        self._prompt("Renombrar página", "Nombre:", page["name"], "Renombrar", self._do_rename_page)
+        current = page["name"]
+        if current.startswith("Page "):
+            current = f"Página {current[5:]}"
+        self._prompt("Renombrar página", "Nombre de la página", current, "Renombrar", self._do_rename_page)
 
     def _do_rename_page(self, name):
         name = name.strip()
@@ -1547,6 +1695,7 @@ class MiraBoxApp:
         self.page["name"] = name
         core.save_profile(self.data)
         self._refresh_all()
+        self._toast("Página renombrada")
 
     def _goto_page(self, n):
         scene = self.scene
@@ -1559,9 +1708,12 @@ class MiraBoxApp:
         self._goto_page((self.scene["page"] + delta) % num_pages)
 
     def _save_scene_link(self):
-        self.scene["linked_app"] = self.link_entry.get_text().strip()
+        proc = self.link_entry.get_text().strip()
+        self.scene["linked_app"] = proc
         core.save_profile(self.data)
-        self._set_status("Vínculo de aplicación guardado")
+        self.link_expander.set_subtitle(f"Vinculada a: {proc}" if proc else "Sin vincular")
+        self._refresh_scenes_panel()
+        self._toast("Vínculo guardado" if proc else "Vínculo eliminado")
 
     # ------------------------------------------------------------------
     # export / import / reset
@@ -1569,9 +1721,8 @@ class MiraBoxApp:
     def _export_scene(self):
         def do_export(path):
             try:
-                scene = self.scene
-                Path(path).write_text(json.dumps(scene, ensure_ascii=False, indent=2), encoding="utf-8")
-                self._set_status("Escena exportada")
+                Path(path).write_text(json.dumps(self.scene, ensure_ascii=False, indent=2), encoding="utf-8")
+                self._toast("Escena exportada")
             except Exception as exc:
                 self._show_info("No se pudo exportar", str(exc))
 
@@ -1591,12 +1742,13 @@ class MiraBoxApp:
                 name = scene.get("name", Path(path).stem)
                 scene = core.normalize({"selected_scene": name, "scenes": {name: scene}})["scenes"][name]
                 if name in self.data["scenes"]:
-                    name = name + " (importada)"
+                    name = f"{name} (importada)"
                     scene["name"] = name
                 self.data["scenes"][name] = scene
                 self.data["selected_scene"] = name
                 core.save_profile(self.data)
                 self._refresh_all()
+                self._toast(f"Escena «{name}» importada")
             except Exception as exc:
                 self._show_info("No se pudo importar", str(exc))
 
@@ -1609,7 +1761,13 @@ class MiraBoxApp:
 
     def _reset_scene(self):
         name = self.data["selected_scene"]
-        self._confirm("Restablecer escena", f"¿Borrar páginas y teclas de «{name}»?", self._do_reset_scene, ok_text="Restablecer", destructive=True)
+        self._confirm(
+            "Restablecer escena",
+            f"Se borrarán todas las páginas y teclas de «{name}».",
+            self._do_reset_scene,
+            ok_text="Restablecer",
+            destructive=True,
+        )
 
     def _do_reset_scene(self):
         name = self.data["selected_scene"]
@@ -1620,17 +1778,23 @@ class MiraBoxApp:
         self.data["scenes"][name] = fresh
         core.save_profile(self.data)
         self._refresh_all()
-        self._set_status("Escena restablecida")
+        self._toast("Escena restablecida")
 
     def _reset_all(self):
-        self._confirm("Restablecer todo", "¿Borrar todas las escenas y configuraciones guardadas?", self._do_reset_all, ok_text="Restablecer todo", destructive=True)
+        self._confirm(
+            "Restablecer todo",
+            "Se borrarán todas las escenas, páginas y ajustes guardados.",
+            self._do_reset_all,
+            ok_text="Restablecer todo",
+            destructive=True,
+        )
 
     def _do_reset_all(self):
         self.data = core.defaults()
         self._set_autostart(False)
         core.save_profile(self.data)
         self._refresh_all()
-        self._set_status("Todo restablecido")
+        self._toast("Configuración restablecida")
 
     def _open_profile(self):
         core.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
@@ -1653,172 +1817,207 @@ class MiraBoxApp:
                 pass
 
     # ------------------------------------------------------------------
-    # config lifecycle / settings
+    # preferences dialog (Adw.PreferencesDialog — instant apply)
     # ------------------------------------------------------------------
-    def _make_dialog_window(self, title, width, height, min_w=None, min_h=None):
-        win = Adw.Window(title=title)
-        win.set_default_size(width, height)
-        if min_w is not None and min_h is not None:
-            win.set_size_request(min_w, min_h)
-        win.set_transient_for(self.win)
-        win.set_modal(True)
-        outer = _box()
-        header = Adw.HeaderBar()
-        header.set_title_widget(Adw.WindowTitle(title=title, subtitle=""))
-        outer.append(header)
-        win.set_content(outer)
-        return win, outer
-
     def _open_settings(self):
         settings = self.data["settings"]
-        win, outer = self._make_dialog_window(f"{core.APP_NAME} · Ajustes", 540, 560, 480, 460)
+        dialog = Adw.PreferencesDialog()
+        dialog.set_title("Ajustes")
+        dialog.set_content_width(600)
+        dialog.set_content_height(640)
 
-        shell = _box(spacing=14)
-        shell.set_margin_top(16)
-        shell.set_margin_bottom(16)
-        shell.set_margin_start(18)
-        shell.set_margin_end(18)
+        page = Adw.PreferencesPage()
+        dialog.add(page)
 
-        # === GENERAL ===
-        shell.append(_heading_caps("GENERAL"))
-        start_on_login = Gtk.CheckButton(active=bool(settings.get("start_on_login", False)))
-        start_on_login.set_label("Iniciar al entrar en Ubuntu")
-        start_on_login.add_css_class("settings-check")
-        shell.append(start_on_login)
-        start_minimized = Gtk.CheckButton(active=bool(settings.get("start_minimized", False)))
-        start_minimized.set_label("Iniciar minimizada")
-        start_minimized.add_css_class("settings-check")
-        shell.append(start_minimized)
-
-        shell.append(_heading_caps("CARPETA DE CONFIGURACIÓN"))
-        config_path = _label(str(core.CONFIG_DIR), cls="config-path")
-        config_path.set_xalign(0.0)
-        config_path.set_wrap(True)
-        shell.append(config_path)
-        actions = _box(horizontal=True, spacing=6)
-        actions.append(_button("Abrir perfil", self._open_profile, cls="tonal"))
-        shell.append(actions)
-        rest = _box(horizontal=True, spacing=6)
-        rest.append(_button("Restablecer escena", lambda: self._reset_scene(), cls="tonal"))
-        rest.append(_button("Restablecer todo", lambda: self._reset_all(), cls="danger"))
-        shell.append(rest)
-
-        # === DISPOSITIVO ===
-        shell.append(_heading_caps("DISPOSITIVO"))
-        firmware = "—"
-        serial = "—"
-        if self.device:
-            try:
-                firmware = getattr(self.device, "firmware_version", None) or "—"
-                serial = getattr(self.device, "serial_number", None) or "—"
-            except Exception:
-                pass
-        device_row = _box(horizontal=True, spacing=10)
-        device_row.append(_label("MiraBox 293S", cls="scene-heading"))
-        device_row.append(_label(DEVICE_SUBTITLE, cls="help-caption"))
-        shell.append(device_row)
-
-        info_line = _label(f"Firmware: {firmware}" if self.device else "No conectado", cls="settings-note")
-        info_line.set_xalign(0.0)
-        shell.append(info_line)
-        serial_line = _label(f"Número de serie: {serial}" if self.device else "—", cls="settings-note")
-        serial_line.set_xalign(0.0)
-        shell.append(serial_line)
-
-        brightness_row = _box(horizontal=True, spacing=12)
-        brightness_row.append(_label("Brillo LCD", cls="field-label"))
-        brightness_adj = Gtk.Adjustment.new(
-            float(settings.get("brightness", 80)), 0, 100, 1, 10, 10
+        # Group 1: General
+        g_general = Adw.PreferencesGroup(title="General")
+        sw_login = Adw.SwitchRow(
+            title="Iniciar al entrar en Ubuntu",
+            subtitle="Abre la aplicación automáticamente al iniciar sesión",
         )
-        brightness_scale = Gtk.Scale(adjustment=brightness_adj, draw_value=True)
-        brightness_scale.set_hexpand(True)
-        brightness_scale.set_valign(Gtk.Align.CENTER)
-        brightness_scale.connect("value-changed", lambda *_a: self.set_brightness(brightness_scale.get_value()))
-        brightness_row.append(brightness_scale)
-        shell.append(brightness_row)
-        shell.append(_button("Cambiar logo de arranque…", self._change_boot_logo, cls="tonal"))
+        sw_login.set_active(bool(settings.get("start_on_login", False)))
 
-        note = _label("Este modelo no tiene panel táctil. El SDK no incluye actualización de firmware ni apagado temporizado.", cls="settings-note")
-        note.set_xalign(0.0)
-        note.set_wrap(True)
-        shell.append(note)
+        def on_login_changed(row, _p):
+            enabled = row.get_active()
+            self.data["settings"]["start_on_login"] = enabled
+            self._set_autostart(enabled)
+            core.save_profile(self.data)
 
-        # === ESTILO ===
-        shell.append(_heading_caps("ESTILO"))
-        show_titles = Gtk.CheckButton(active=bool(settings.get("show_titles", True)))
-        show_titles.set_label("Mostrar títulos sobre iconos")
-        show_titles.add_css_class("settings-check")
-        shell.append(show_titles)
+        sw_login.connect("notify::active", on_login_changed)
+        g_general.add(sw_login)
 
-        shell.append(_label("Posición del título", cls="field-label"))
-        pos_store = Gio.ListStore.new(Gtk.StringObject)
-        pos_store.append(Gtk.StringObject.new("Top"))
-        pos_store.append(Gtk.StringObject.new("Bottom"))
-        pos_dropdown = Gtk.DropDown(model=pos_store)
-        pos_dropdown.set_selected(0 if settings.get("title_position", "Bottom") == "Top" else 1)
-        shell.append(pos_dropdown)
+        sw_min = Adw.SwitchRow(
+            title="Iniciar minimizada",
+            subtitle="Mantiene la ventana oculta en segundo plano al abrir",
+        )
+        sw_min.set_active(bool(settings.get("start_minimized", False)))
 
-        shell.append(_label("Tamaño de letra (8–18)", cls="field-label"))
-        font_adj = Gtk.Adjustment.new(float(settings.get("font_size", 11)), 8, 18, 1, 1, 1)
-        font_spin = Gtk.SpinButton(adjustment=font_adj, digits=0)
-        font_spin.set_size_request(110, -1)
-        shell.append(font_spin)
+        def on_min_changed(row, _p):
+            self.data["settings"]["start_minimized"] = row.get_active()
+            core.save_profile(self.data)
 
-        # === ACTUALIZACIONES ===
-        shell.append(_heading_caps("ACTUALIZACIONES"))
-        mode_label = "código fuente (Git)" if core.is_git_checkout() else "paquete .deb (GitHub Releases)"
-        ver_line = _label(f"Versión actual: v{core.get_app_version()} · {mode_label}", cls="settings-note")
-        ver_line.set_xalign(0.0)
-        shell.append(ver_line)
-        auto_updates = Gtk.CheckButton(active=bool(settings.get("auto_check_updates", True)))
-        auto_updates.set_label("Buscar actualizaciones automáticamente")
-        auto_updates.add_css_class("settings-check")
-        shell.append(auto_updates)
-        upd_row = _box(horizontal=True, spacing=6)
-        upd_row.append(_button("Buscar actualizaciones ahora", lambda: self._start_update_check(manual=True), cls="tonal"))
-        upd_row.append(_button("Ver releases", lambda: webbrowser.open(core.RELEASES_URL), cls="ghost-btn"))
-        shell.append(upd_row)
+        sw_min.connect("notify::active", on_min_changed)
+        g_general.add(sw_min)
+        page.add(g_general)
 
-        # === SAVE ===
-        spacer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        spacer.set_vexpand(True)
-        shell.append(spacer)
-        save_button = _button("Guardar ajustes", lambda: self._save_settings(
-            start_on_login.get_active(),
-            start_minimized.get_active(),
-            show_titles.get_active(),
-            pos_dropdown.get_selected_item().get_string() if pos_dropdown.get_selected() >= 0 else "Bottom",
-            int(font_spin.get_value()),
-            auto_updates.get_active(),
-            win,
-        ), cls="primary")
-        save_button.set_halign(Gtk.Align.END)
-        shell.append(save_button)
+        # Group 2: Dispositivo
+        g_dev = Adw.PreferencesGroup(
+            title="Dispositivo",
+            description="El HSV293S no dispone de pantalla táctil; el SDK no soporta actualización de firmware ni apagado temporizado.",
+        )
+        if self.device:
+            fw = getattr(self.device, "firmware_version", None) or "—"
+            sn = getattr(self.device, "serial_number", None) or "—"
+            dev_sub = f"{DEVICE_SUBTITLE} · Firmware {fw} · Serie {sn}"
+        else:
+            dev_sub = f"{DEVICE_SUBTITLE} · No conectado"
+        dev_row = Adw.ActionRow(title=DEVICE_LABEL, subtitle=dev_sub)
+        dev_row.add_prefix(Gtk.Image.new_from_icon_name("input-gaming-symbolic"))
+        g_dev.add(dev_row)
 
-        scrolled = Gtk.ScrolledWindow()
-        scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scrolled.set_vexpand(True)
-        scrolled.set_hexpand(True)
-        scrolled.set_child(shell)
-        outer.append(scrolled)
-        win.present()
+        bright_row = Adw.ActionRow(title="Brillo LCD")
+        current_bright = int(settings.get("brightness", 80))
+        bright_lbl = _label(f"{current_bright}%", cls="numeric dim-label")
+        bright_lbl.set_valign(Gtk.Align.CENTER)
+        bright_lbl.set_size_request(42, -1)
 
-    def _save_settings(self, start_on_login, start_minimized, show_titles, title_position, font_size, auto_check_updates, win):
-        self.data["settings"]["start_on_login"] = start_on_login
-        self.data["settings"]["start_minimized"] = start_minimized
-        self.data["settings"]["show_titles"] = show_titles
-        self.data["settings"]["title_position"] = title_position
-        self.data["settings"]["font_size"] = max(8, min(18, font_size))
-        self.data["settings"]["auto_check_updates"] = auto_check_updates
-        self._set_autostart(start_on_login)
-        core.save_profile(self.data)
-        self._refresh_keys()
-        self._schedule_upload()
-        self._set_status("Ajustes guardados")
-        try:
-            win.destroy()
-        except Exception:
-            pass
+        bright_adj = Gtk.Adjustment.new(float(current_bright), 0, 100, 5, 10, 0)
+        bright_scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=bright_adj)
+        bright_scale.set_digits(0)
+        bright_scale.set_draw_value(False)
+        bright_scale.set_size_request(180, -1)
+        bright_scale.set_valign(Gtk.Align.CENTER)
+
+        def on_bright_changed(scale):
+            val = int(round(scale.get_value()))
+            bright_lbl.set_text(f"{val}%")
+            self.set_brightness(val)
+
+        bright_scale.connect("value-changed", on_bright_changed)
+        bright_row.add_suffix(bright_scale)
+        bright_row.add_suffix(bright_lbl)
+        g_dev.add(bright_row)
+
+        logo_row = Adw.ActionRow(
+            title="Logo de arranque",
+            subtitle="Imagen fija guardada en la memoria interna del dispositivo",
+        )
+        logo_btn = Gtk.Button(label="Cambiar…")
+        logo_btn.set_valign(Gtk.Align.CENTER)
+        logo_btn.connect("clicked", lambda *_a: self._change_boot_logo())
+        logo_row.add_suffix(logo_btn)
+        g_dev.add(logo_row)
+        page.add(g_dev)
+
+        # Group 3: Apariencia de teclas
+        g_style = Adw.PreferencesGroup(title="Apariencia de teclas")
+        sw_titles = Adw.SwitchRow(
+            title="Mostrar títulos sobre iconos",
+            subtitle="Añade una franja legible con el nombre de cada tecla",
+        )
+        sw_titles.set_active(bool(settings.get("show_titles", True)))
+
+        def on_titles_changed(row, _p):
+            self.data["settings"]["show_titles"] = row.get_active()
+            core.save_profile(self.data)
+            self._refresh_keys()
+            self._schedule_upload()
+
+        sw_titles.connect("notify::active", on_titles_changed)
+        g_style.add(sw_titles)
+
+        pos_row = Adw.ComboRow(title="Posición del título")
+        pos_row.set_model(Gtk.StringList.new([lbl for lbl, _val in TITLE_POSITIONS]))
+        pos_row.set_selected(0 if settings.get("title_position", "Bottom") == "Top" else 1)
+
+        def on_pos_changed(row, _p):
+            idx = row.get_selected()
+            if 0 <= idx < len(TITLE_POSITIONS):
+                self.data["settings"]["title_position"] = TITLE_POSITIONS[idx][1]
+                core.save_profile(self.data)
+                self._refresh_keys()
+                self._schedule_upload()
+
+        pos_row.connect("notify::selected", on_pos_changed)
+        g_style.add(pos_row)
+
+        font_row = Adw.SpinRow.new_with_range(8, 18, 1)
+        font_row.set_title("Tamaño de fuente")
+        font_row.set_subtitle("Entre 8 y 18 puntos")
+        font_row.set_value(float(settings.get("font_size", 11)))
+
+        def on_font_changed(row, _p):
+            val = max(8, min(18, int(row.get_value())))
+            if self.data["settings"].get("font_size") != val:
+                self.data["settings"]["font_size"] = val
+                core.save_profile(self.data)
+                self._refresh_keys()
+                self._schedule_upload()
+
+        font_row.connect("notify::value", on_font_changed)
+        g_style.add(font_row)
+        page.add(g_style)
+
+        # Group 4: Datos y actualizaciones
+        g_data = Adw.PreferencesGroup(title="Datos y actualizaciones")
+        sw_upd = Adw.SwitchRow(
+            title="Buscar actualizaciones automáticamente",
+            subtitle="Comprueba nuevas versiones al iniciar y cada 6 horas",
+        )
+        sw_upd.set_active(bool(settings.get("auto_check_updates", True)))
+
+        def on_upd_changed(row, _p):
+            self.data["settings"]["auto_check_updates"] = row.get_active()
+            core.save_profile(self.data)
+
+        sw_upd.connect("notify::active", on_upd_changed)
+        g_data.add(sw_upd)
+
+        mode_label = "Código fuente (Git)" if core.is_git_checkout() else "Paquete .deb (GitHub Releases)"
+        ver_row = Adw.ActionRow(
+            title=f"Versión instalada: v{core.get_app_version()}",
+            subtitle=mode_label,
+        )
+        ver_btns = _box(horizontal=True, spacing=6)
+        ver_btns.set_valign(Gtk.Align.CENTER)
+        check_btn = Gtk.Button(label="Buscar ahora")
+        check_btn.connect("clicked", lambda *_a: self._start_update_check(manual=True))
+        rel_btn = Gtk.Button(label="Releases")
+        rel_btn.add_css_class("flat")
+        rel_btn.connect("clicked", lambda *_a: webbrowser.open(core.RELEASES_URL))
+        ver_btns.append(rel_btn)
+        ver_btns.append(check_btn)
+        ver_row.add_suffix(ver_btns)
+        g_data.add(ver_row)
+
+        cfg_row = Adw.ActionRow(
+            title="Carpeta de configuración",
+            subtitle=str(core.CONFIG_DIR),
+        )
+        open_cfg = Gtk.Button(label="Abrir")
+        open_cfg.set_valign(Gtk.Align.CENTER)
+        open_cfg.connect("clicked", lambda *_a: self._open_profile())
+        cfg_row.add_suffix(open_cfg)
+        g_data.add(cfg_row)
+
+        reset_row = Adw.ActionRow(
+            title="Restablecer datos",
+            subtitle="Reinicia la escena actual o borra toda la configuración",
+        )
+        reset_btns = _box(horizontal=True, spacing=6)
+        reset_btns.set_valign(Gtk.Align.CENTER)
+        r_scene = Gtk.Button(label="Escena actual")
+        r_scene.connect("clicked", lambda *_a: self._reset_scene())
+        r_all = Gtk.Button(label="Todo")
+        r_all.add_css_class("destructive-action")
+        r_all.connect("clicked", lambda *_a: self._reset_all())
+        reset_btns.append(r_scene)
+        reset_btns.append(r_all)
+        reset_row.add_suffix(reset_btns)
+        g_data.add(reset_row)
+        page.add(g_data)
+
+        dialog.present(self.win)
 
     def _change_boot_logo(self):
         if not self.device:
@@ -1846,150 +2045,162 @@ class MiraBoxApp:
             return
         try:
             if core.boot_logo(self.device, path):
-                self._set_status("Logo de arranque actualizado")
+                self._toast("Logo de arranque actualizado")
             else:
                 self._show_info("No se pudo actualizar", "El dispositivo no confirmó el logo.")
         except Exception as exc:
             self._show_info("No se pudo actualizar", str(exc))
 
     # ------------------------------------------------------------------
-    # presets dialog
+    # presets dialog (Adw.Dialog)
     # ------------------------------------------------------------------
     def _open_presets(self):
-        win, outer = self._make_dialog_window("Presets populares", 880, 620, 740, 500)
+        dialog = Adw.Dialog()
+        dialog.set_title("Presets populares")
+        dialog.set_content_width(900)
+        dialog.set_content_height(600)
 
-        shell = _box(spacing=10)
+        tv = Adw.ToolbarView()
+        hb = Adw.HeaderBar()
+        hb.set_show_end_title_buttons(True)
+        hb.set_title_widget(Adw.WindowTitle(title="Presets populares", subtitle="Plantillas listas para 15 teclas"))
+        tv.add_top_bar(hb)
+
+        shell = _box(spacing=14)
         shell.set_margin_top(14)
         shell.set_margin_bottom(14)
         shell.set_margin_start(16)
         shell.set_margin_end(16)
-        shell.set_hexpand(True)
-        shell.set_vexpand(True)
 
-        desc_top = _label(
-            "Elige una distribución de teclas. Se creará como una escena nueva y podrás editar cada acción después.",
-            cls="help-caption",
-        )
-        desc_top.set_xalign(0.0)
-        shell.append(desc_top)
-
-        content = _box(horizontal=True, spacing=12)
-        content.set_hexpand(True)
+        content = _box(horizontal=True, spacing=14)
         content.set_vexpand(True)
+        content.set_hexpand(True)
 
-        left = _box(spacing=6)
-        left.add_css_class("panel")
-        left.set_size_request(280, -1)
-        left.set_hexpand(False)
-        left.set_vexpand(True)
-        left.append(_heading_caps("CONFIGURACIONES"))
+        # Left preset list (.card + .navigation-sidebar)
+        left_card = _box()
+        left_card.add_css_class("card")
+        left_card.set_size_request(290, -1)
+        left_card.set_hexpand(False)
+        left_hdr = _label("CONFIGURACIONES", cls="section-kicker", xalign=0.0)
+        left_hdr.set_margin_top(12)
+        left_hdr.set_margin_start(14)
+        left_hdr.set_margin_bottom(6)
+        left_card.append(left_hdr)
 
         preset_list = Gtk.ListBox()
         preset_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
-        preset_list.set_hexpand(True)
-        preset_list.set_vexpand(True)
+        preset_list.add_css_class("navigation-sidebar")
         preset_scroll = Gtk.ScrolledWindow()
         preset_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        preset_scroll.set_hexpand(True)
         preset_scroll.set_vexpand(True)
         preset_scroll.set_child(preset_list)
-        left.append(preset_scroll)
+        left_card.append(preset_scroll)
 
-        right = _box(spacing=8)
-        right.add_css_class("panel")
-        right.set_hexpand(True)
-        right.set_vexpand(True)
+        # Right preview panel
+        right_card = _box(spacing=10)
+        right_card.add_css_class("card")
+        right_card.set_hexpand(True)
+        right_card.set_vexpand(True)
+        right_inner = _box(spacing=10)
+        right_inner.set_margin_top(16)
+        right_inner.set_margin_bottom(16)
+        right_inner.set_margin_start(18)
+        right_inner.set_margin_end(18)
 
-        self._preset_title_widget = _label("", cls="win-title")
-        self._preset_title_widget.set_xalign(0.0)
-        right.append(self._preset_title_widget)
+        self._preset_title_widget = _label("", cls="title-2", xalign=0.0)
+        right_inner.append(self._preset_title_widget)
 
-        self._preset_desc_widget = _label("", cls="preset-desc")
-        self._preset_desc_widget.set_xalign(0.0)
+        self._preset_desc_widget = _label("", cls="dim-label", xalign=0.0)
         self._preset_desc_widget.set_wrap(True)
-        right.append(self._preset_desc_widget)
+        right_inner.append(self._preset_desc_widget)
 
-        self._preset_req_widget = _label("", cls="req-chip")
+        self._preset_req_widget = _label("", cls="req-chip", xalign=0.0)
         self._preset_req_widget.set_halign(Gtk.Align.START)
-        self._preset_req_widget.set_xalign(0.0)
-        right.append(self._preset_req_widget)
+        right_inner.append(self._preset_req_widget)
 
-        right.append(_heading_caps("VISTA PREVIA · 5 × 3"))
+        right_inner.append(_label("VISTA PREVIA · 5 × 3", cls="section-kicker", xalign=0.0))
 
         preview = Gtk.Grid()
-        preview.set_column_spacing(4)
-        preview.set_row_spacing(4)
-        preview.set_margin_top(4)
-        right.append(preview)
+        preview.set_column_spacing(8)
+        preview.set_row_spacing(8)
+        preview.set_column_homogeneous(True)
+        preview.set_vexpand(True)
+        preview.set_valign(Gtk.Align.CENTER)
+        right_inner.append(preview)
 
         self._preset_cells = []
         self._preset_icons = []
         for i in range(1, KEYS + 1):
-            cell = _box(spacing=2)
+            cell = _box(spacing=4)
             cell.add_css_class("preview-cell")
-            cell.set_size_request(96, 72)
-            cell.set_margin_top(4)
-            cell.set_margin_bottom(4)
+            cell.set_size_request(96, 86)
 
-            num = _label(f"{i:02d}", cls="preview-num")
-            num.set_halign(Gtk.Align.START)
+            num = _label(f"{i:02d}", cls="preview-num", xalign=0.0)
             icon = Gtk.Image()
-            icon.set_size_request(28, 28)
+            icon.set_pixel_size(34)
+            icon.set_vexpand(True)
+            label_widget = _label("", cls="preview-label", xalign=0.5)
+            label_widget.set_wrap(True)
+            label_widget.set_justify(Gtk.Justification.CENTER)
+            label_widget.set_max_width_chars(12)
             cell.append(num)
             cell.append(icon)
-            label_widget = _label("", cls="preview-label")
-            label_widget.set_wrap(True)
-            label_widget.set_halign(Gtk.Align.CENTER)
-            label_widget.set_xalign(0.5)
             cell.append(label_widget)
 
             preview.attach(cell, (i - 1) % 5, (i - 1) // 5, 1, 1)
             self._preset_icons.append(icon)
             self._preset_cells.append(label_widget)
 
-        # fill the cells with a preview effect before selection
-        content.append(left)
-        content.append(right)
+        right_card.append(right_inner)
+        content.append(left_card)
+        content.append(right_card)
         shell.append(content)
 
+        # Action bar
         buttons = _box(horizontal=True, spacing=8)
-        buttons.set_margin_top(10)
-        buttons.append(_button("Cancelar", win.destroy, cls="tonal"))
-        sp = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        cancel_btn = Gtk.Button(label="Cancelar")
+        cancel_btn.connect("clicked", lambda *_a: dialog.close())
+        buttons.append(cancel_btn)
+        sp = _box(horizontal=True)
         sp.set_hexpand(True)
         buttons.append(sp)
-        buttons.append(_button("Crear escena con este preset", lambda: self._apply_preset(self._preset_index, win), cls="primary"))
+        create_btn = Gtk.Button(label="Crear escena")
+        create_btn.add_css_class("suggested-action")
+        create_btn.connect("clicked", lambda *_a: self._apply_preset(self._preset_index, dialog))
+        buttons.append(create_btn)
         shell.append(buttons)
 
         for index, item in enumerate(PRESETS):
             row = Gtk.ListBoxRow()
-            row.add_css_class("preset-row")
-            content_row = _box(spacing=2)
-            content_row.append(_label(item["name"], cls="preset-name"))
-            desc = _label(item["description"], cls="preset-desc")
+            content_row = _box(spacing=3)
+            content_row.set_margin_top(8)
+            content_row.set_margin_bottom(8)
+            content_row.set_margin_start(8)
+            content_row.set_margin_end(8)
+            title_lbl = _label(item["name"], cls="heading", xalign=0.0)
+            title_lbl.set_halign(Gtk.Align.FILL)
+            desc = _label(item["description"], cls="caption dim-label", xalign=0.0)
+            desc.set_halign(Gtk.Align.FILL)
             desc.set_wrap(True)
+            desc.set_lines(2)
+            desc.set_ellipsize(3)
+            content_row.append(title_lbl)
             content_row.append(desc)
             row.set_child(content_row)
-            drag = Gtk.DragSource(actions=Gdk.DragAction.COPY)
-            drag.connect("prepare", lambda *_a, i=index: self._on_preset_drag(i))
-            row.add_controller(drag)
             preset_list.append(row)
 
         preset_list.connect("selected-rows-changed", lambda *_a: self._on_preset_selected(preset_list))
-        if len(PRESETS):
+        if PRESETS:
             self._select_preset(0, preset_list)
-        self._refresh_preset_view(0)
 
-        outer.append(shell)
-        win.present()
+        tv.set_content(shell)
+        dialog.set_child(tv)
+        dialog.present(self.win)
 
     def _select_preset(self, index, listbox):
-        for i, row in enumerate(list(self._iter_children(listbox))):
+        for i, row in enumerate(self._iter_children(listbox)):
             if i == index:
-                try:
-                    listbox.select_row(row)
-                except Exception:
-                    pass
+                listbox.select_row(row)
                 break
         self._preset_index = index
         self._refresh_preset_view(index)
@@ -2000,29 +2211,21 @@ class MiraBoxApp:
             yield child
             child = child.get_next_sibling()
 
-    def _on_preset_drag(self, index):
-        self._preset_index = index
-        return Gdk.ContentProvider.new_union([])
-
     def _on_preset_selected(self, listbox):
         selected = listbox.get_selected_row()
         if selected is None:
             return
-        index = None
-        for i, row in enumerate(list(self._iter_children(listbox))):
+        for i, row in enumerate(self._iter_children(listbox)):
             if row is selected:
-                index = i
+                self._preset_index = i
+                self._refresh_preset_view(i)
                 break
-        if index is None:
-            return
-        self._preset_index = index
-        self._refresh_preset_view(index)
 
     def _refresh_preset_view(self, index):
         item = PRESETS[index]
         self._preset_title_widget.set_text(item["name"])
         self._preset_desc_widget.set_text(item["description"])
-        self._preset_req_widget.set_text("Aplicaciones: " + item["requirements"])
+        self._preset_req_widget.set_text(f"Aplicaciones: {item['requirements']}")
         actions = item["actions"]
         for i, cell_label in enumerate(self._preset_cells, start=1):
             action = actions.get(i)
@@ -2030,8 +2233,9 @@ class MiraBoxApp:
                 cell_label.set_text(action[0])
                 icon_key = PRESET_ICONS.get(action[0].casefold(), "")
                 icon_path = ASSET_DIR / f"{icon_key}.png" if icon_key else None
-                if icon_path and icon_path.is_file():
-                    self._preset_icons[i - 1].set_from_file(str(icon_path))
+                preview = core.get_preview_icon_path(icon_path) if icon_path and icon_path.is_file() else None
+                if preview and preview.is_file():
+                    self._preset_icons[i - 1].set_from_file(str(preview))
                     self._preset_icons[i - 1].set_visible(True)
                 else:
                     self._preset_icons[i - 1].set_visible(False)
@@ -2039,7 +2243,7 @@ class MiraBoxApp:
                 cell_label.set_text("—")
                 self._preset_icons[i - 1].set_visible(False)
 
-    def _apply_preset(self, index, win):
+    def _apply_preset(self, index, dialog):
         template = PRESETS[index]
         base = template["name"]
         name = base
@@ -2062,171 +2266,148 @@ class MiraBoxApp:
         self.data["selected_scene"] = name
         core.save_profile(self.data)
         self._refresh_all()
-        self._set_status(f"Preset creado: {name}")
-        try:
-            win.destroy()
-        except Exception:
-            pass
+        self._toast(f"Escena «{name}» creada desde preset")
+        dialog.close()
 
     # ------------------------------------------------------------------
-    # Operation Flow dialog
+    # sequence editor dialog (Adw.Dialog)
     # ------------------------------------------------------------------
     def _open_flow_dialog(self):
         item = self.keys[str(self.selected_key)]
-        win, outer = self._make_dialog_window("Operation Flow", 560, 420)
+        dialog = Adw.Dialog()
+        dialog.set_title("Secuencia de acciones")
+        dialog.set_content_width(580)
+        dialog.set_content_height(440)
+
+        tv = Adw.ToolbarView()
+        hb = Adw.HeaderBar()
+        hb.set_show_end_title_buttons(True)
+        hb.set_title_widget(Adw.WindowTitle(title="Secuencia de acciones", subtitle=f"Tecla {self.selected_key}"))
+        tv.add_top_bar(hb)
 
         shell = _box(spacing=10)
-        shell.set_margin_top(16)
-        shell.set_margin_bottom(16)
-        shell.set_margin_start(18)
-        shell.set_margin_end(18)
-        shell.set_hexpand(True)
-        shell.set_vexpand(True)
+        shell.set_margin_top(14)
+        shell.set_margin_bottom(14)
+        shell.set_margin_start(16)
+        shell.set_margin_end(16)
 
-        hint = _label("Una acción por línea: app:comando · url:https://… · hotkey:ctrl+s · text:mensaje", cls="help-caption")
-        hint.set_xalign(0.0)
+        hint = _label("Una acción por línea. Pulsa un chip para insertar una plantilla:", cls="caption dim-label", xalign=0.0)
         shell.append(hint)
 
         buffer = Gtk.TextBuffer()
         buffer.set_text(item.get("value", ""))
+
+        def insert_line(snippet):
+            end = buffer.get_end_iter()
+            prefix = "\n" if buffer.get_char_count() > 0 and not buffer.get_text(buffer.get_start_iter(), end, False).endswith("\n") else ""
+            buffer.insert(end, f"{prefix}{snippet}")
+
+        chips = _box(horizontal=True, spacing=6)
+        for lbl, tpl in (
+            ("+ App", "app:firefox"),
+            ("+ URL", "url:https://ejemplo.com"),
+            ("+ Atajo", "hotkey:ctrl+s"),
+            ("+ Texto", "text:Hola"),
+        ):
+            b = Gtk.Button(label=lbl)
+            b.add_css_class("flow-chip")
+            b.connect("clicked", lambda *_a, t=tpl: insert_line(t))
+            chips.append(b)
+        shell.append(chips)
+
         text_view = Gtk.TextView(buffer=buffer)
-        text_view.add_css_class("flow-text")
+        text_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
         text_view.set_hexpand(True)
         text_view.set_vexpand(True)
-        shell.append(text_view)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.add_css_class("card")
+        scroll.add_css_class("flow-editor")
+        scroll.set_vexpand(True)
+        scroll.set_child(text_view)
+        shell.append(scroll)
 
         buttons = _box(horizontal=True, spacing=8)
-        buttons.append(_button("Cancelar", win.destroy, cls="tonal"))
-        sp = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        cancel_btn = Gtk.Button(label="Cancelar")
+        cancel_btn.connect("clicked", lambda *_a: dialog.close())
+        buttons.append(cancel_btn)
+        sp = _box(horizontal=True)
         sp.set_hexpand(True)
         buttons.append(sp)
-        buttons.append(_button("Guardar flujo", lambda: self._save_flow(buffer, win), cls="primary"))
+        save_btn = Gtk.Button(label="Guardar secuencia")
+        save_btn.add_css_class("suggested-action")
+        save_btn.connect("clicked", lambda *_a: self._save_flow(buffer, dialog))
+        buttons.append(save_btn)
         shell.append(buttons)
 
-        outer.append(shell)
-        win.present()
+        tv.set_content(shell)
+        dialog.set_child(tv)
+        dialog.present(self.win)
 
-    def _save_flow(self, buffer, win):
-        value = buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter())
+    def _save_flow(self, buffer, dialog):
+        value = buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), False)
         self.keys[str(self.selected_key)]["value"] = value
         core.save_profile(self.data)
         self._refresh_properties()
         self._refresh_keys()
         self._schedule_upload()
-        self._set_status("Operation Flow guardado")
-        try:
-            win.destroy()
-        except Exception:
-            pass
+        self._toast("Secuencia guardada")
+        dialog.close()
 
     # ------------------------------------------------------------------
-    # modal dialogs
+    # native Libadwaita 1.5 alert dialogs
     # ------------------------------------------------------------------
     def _show_info(self, title, text):
-        win, outer = self._make_dialog_window(title, 380, 180)
-
-        shell = _box(spacing=14)
-        shell.set_margin_top(16)
-        shell.set_margin_bottom(16)
-        shell.set_margin_start(18)
-        shell.set_margin_end(18)
-        shell.set_vexpand(True)
-
-        msg = _label(text, cls="settings-note")
-        msg.set_wrap(True)
-        msg.set_xalign(0.0)
-        msg.set_vexpand(True)
-        shell.append(msg)
-
-        ok_button = _button("Aceptar", win.destroy, cls="primary")
-        ok_button.set_halign(Gtk.Align.END)
-        shell.append(ok_button)
-        outer.append(shell)
-        win.present()
+        dlg = Adw.AlertDialog(heading=title, body=text)
+        dlg.add_response("ok", "Aceptar")
+        dlg.set_default_response("ok")
+        dlg.set_close_response("ok")
+        dlg.present(self.win)
 
     def _confirm(self, title, text, on_ok, ok_text="Confirmar", destructive=False):
-        win, outer = self._make_dialog_window(title, 400, 190)
+        dlg = Adw.AlertDialog(heading=title, body=text)
+        dlg.add_response("cancel", "Cancelar")
+        dlg.add_response("ok", ok_text)
+        appearance = Adw.ResponseAppearance.DESTRUCTIVE if destructive else Adw.ResponseAppearance.SUGGESTED
+        dlg.set_response_appearance("ok", appearance)
+        dlg.set_default_response("cancel" if destructive else "ok")
+        dlg.set_close_response("cancel")
 
-        shell = _box(spacing=14)
-        shell.set_margin_top(16)
-        shell.set_margin_bottom(16)
-        shell.set_margin_start(18)
-        shell.set_margin_end(18)
-        shell.set_vexpand(True)
+        def on_response(_dialog, response):
+            if response == "ok":
+                try:
+                    on_ok()
+                except Exception as exc:
+                    logging.exception("Confirm action failed: %s", exc)
 
-        msg = _label(text, cls="settings-note")
-        msg.set_wrap(True)
-        msg.set_xalign(0.0)
-        msg.set_vexpand(True)
-        shell.append(msg)
-
-        buttons = _box(horizontal=True, spacing=8)
-        buttons.append(_button("Cancelar", win.destroy, cls="tonal"))
-        sp = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        sp.set_hexpand(True)
-        buttons.append(sp)
-
-        ok = _button(ok_text, lambda: None, cls="danger" if destructive else "primary")
-
-        def do_ok():
-            try:
-                on_ok()
-            except Exception:
-                pass
-            try:
-                win.destroy()
-            except Exception:
-                pass
-
-        ok.connect("clicked", lambda *_a: do_ok())
-        buttons.append(ok)
-        shell.append(buttons)
-        outer.append(shell)
-        win.present()
+        dlg.connect("response", on_response)
+        dlg.present(self.win)
 
     def _prompt(self, title, placeholder, initial, ok_text, on_ok):
-        win, outer = self._make_dialog_window(title, 380, 180)
-
-        shell = _box(spacing=12)
-        shell.set_margin_top(16)
-        shell.set_margin_bottom(16)
-        shell.set_margin_start(18)
-        shell.set_margin_end(18)
-        shell.set_vexpand(True)
+        dlg = Adw.AlertDialog(heading=title)
+        dlg.add_response("cancel", "Cancelar")
+        dlg.add_response("ok", ok_text)
+        dlg.set_response_appearance("ok", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("ok")
+        dlg.set_close_response("cancel")
 
         entry = Gtk.Entry()
         entry.set_placeholder_text(placeholder)
         entry.set_text(initial or "")
-        shell.append(entry)
+        entry.set_activates_default(True)
+        dlg.set_extra_child(entry)
 
-        buttons = _box(horizontal=True, spacing=8)
-        buttons.append(_button("Cancelar", win.destroy, cls="tonal"))
-        sp = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        sp.set_hexpand(True)
-        buttons.append(sp)
+        def on_response(_dialog, response):
+            if response == "ok":
+                value = entry.get_text().strip()
+                try:
+                    on_ok(value)
+                except Exception as exc:
+                    logging.exception("Prompt action failed: %s", exc)
 
-        ok_button = _button(ok_text, lambda: None, cls="primary")
-
-        def do_ok():
-            value = entry.get_text().strip()
-            try:
-                win.destroy()
-            except Exception:
-                pass
-            try:
-                on_ok(value)
-            except Exception:
-                pass
-
-        ok_button.connect("clicked", lambda *_a: do_ok())
-        buttons.append(ok_button)
-        shell.append(buttons)
-
-        entry.connect("activate", lambda *_a: do_ok())
-
-        outer.append(shell)
-        win.present()
-        GLib.timeout_add(100, lambda: entry.grab_focus() and False)
+        dlg.connect("response", on_response)
+        dlg.present(self.win)
+        GLib.idle_add(lambda: (entry.grab_focus(), False)[1])
 
     # ------------------------------------------------------------------
     # library assignment
@@ -2235,32 +2416,33 @@ class MiraBoxApp:
         selected = self.library_list.get_selected_row()
         if selected is None:
             return
-        index = None
-        for i, row in enumerate(list(self._iter_children(self.library_list))):
-            if row is selected:
-                index = i
-                break
-        if index is None or index >= len(self.visible_functions):
+        func_tuple = self._row_to_function.get(selected)
+        if func_tuple is None:
             return
-        self._assign_function(*self.visible_functions[index])
+        self._assign_function(*func_tuple)
 
     def _assign_function(self, group, label, kind):
         item = self.keys[str(self.selected_key)]
         item["kind"] = kind
         if kind == "folder":
-            self._prompt("Crear carpeta", "Nombre de la carpeta:", "", "Crear",
-                         lambda name: self._finalize_folder(name, item, label))
+            self._prompt(
+                "Crear carpeta",
+                "Nombre de la carpeta",
+                "",
+                "Crear",
+                lambda name: self._finalize_folder(name, item, label),
+            )
             return
-        elif kind == "back_scene":
+        if kind == "back_scene":
             item["value"] = self.scene.get("parent", "")
         core.save_profile(self.data)
         self._refresh_properties()
         self._refresh_keys()
         self._schedule_upload()
-        self._set_status(f"{label} asignada a tecla {self.selected_key}")
+        self._toast(f"«{label}» asignada a tecla {self.selected_key}")
         if kind == "sequence":
             self._open_flow_dialog()
-        if kind in ("app", "url", "hotkey", "text", "page_go", "scene"):
+        elif kind in ("app", "url", "hotkey", "text", "page_go", "scene"):
             self.value_entry.grab_focus()
 
     def _finalize_folder(self, name, item, label):
@@ -2284,7 +2466,7 @@ class MiraBoxApp:
         self._refresh_properties()
         self._refresh_keys()
         self._schedule_upload()
-        self._set_status(f"{label} asignada a tecla {self.selected_key}")
+        self._toast(f"Carpeta «{name}» asignada a tecla {self.selected_key}")
 
     # ------------------------------------------------------------------
     # close / shutdown

@@ -61,28 +61,63 @@ TEXT = "#e4e6e8"
 SUBTLE = "#9ba1a8"
 ACCENT = "#54a9e8"
 FUNCTIONS = [
-    ("Stream Dock", "Create Folder", "folder"),
-    ("Stream Dock", "Back", "back_scene"),
-    ("Stream Dock", "Previous Page", "page_prev"),
-    ("Stream Dock", "Next Page", "page_next"),
-    ("Stream Dock", "Go to Page", "page_go"),
-    ("Stream Dock", "Switch Scene", "scene"),
-    ("Toolbox", "Open", "app"),
-    ("Toolbox", "Website", "url"),
-    ("Toolbox", "Hotkey", "hotkey"),
-    ("Toolbox", "Text", "text"),
-    ("Toolbox", "Operation Flow", "sequence"),
-    ("Multimedia", "Play / Pause", "media_play"),
-    ("Multimedia", "Next Track", "media_next"),
-    ("Multimedia", "Previous Track", "media_prev"),
-    ("Multimedia", "Volume Up", "volume_up"),
-    ("Multimedia", "Volume Down", "volume_down"),
-    ("Multimedia", "Mute", "mute"),
-    ("Multimedia", "Mute Microphone", "mic_mute"),
-    ("Device", "Brightness Up", "brightness_up"),
-    ("Device", "Brightness Down", "brightness_down"),
+    ("Navegación", "Crear carpeta", "folder"),
+    ("Navegación", "Volver atrás", "back_scene"),
+    ("Navegación", "Página anterior", "page_prev"),
+    ("Navegación", "Página siguiente", "page_next"),
+    ("Navegación", "Ir a página", "page_go"),
+    ("Navegación", "Cambiar escena", "scene"),
+    ("Sistema", "Abrir aplicación", "app"),
+    ("Sistema", "Abrir sitio web", "url"),
+    ("Sistema", "Atajo de teclado", "hotkey"),
+    ("Sistema", "Escribir texto", "text"),
+    ("Sistema", "Secuencia de acciones", "sequence"),
+    ("Multimedia", "Reproducir / Pausar", "media_play"),
+    ("Multimedia", "Pista siguiente", "media_next"),
+    ("Multimedia", "Pista anterior", "media_prev"),
+    ("Multimedia", "Subir volumen", "volume_up"),
+    ("Multimedia", "Bajar volumen", "volume_down"),
+    ("Multimedia", "Silenciar audio", "mute"),
+    ("Multimedia", "Silenciar micrófono", "mic_mute"),
+    ("Dispositivo", "Subir brillo", "brightness_up"),
+    ("Dispositivo", "Bajar brillo", "brightness_down"),
 ]
 CATALOG = {label: kind for _, label, kind in FUNCTIONS}
+FUNCTION_ICONS = {
+    "none": "action-unavailable-symbolic",
+    "folder": "folder-new-symbolic",
+    "back_scene": "go-previous-symbolic",
+    "page_prev": "go-previous-symbolic",
+    "page_next": "go-next-symbolic",
+    "page_go": "go-jump-symbolic",
+    "scene": "view-grid-symbolic",
+    "app": "application-x-executable-symbolic",
+    "url": "web-browser-symbolic",
+    "hotkey": "input-keyboard-symbolic",
+    "text": "insert-text-symbolic",
+    "sequence": "view-list-symbolic",
+    "media_play": "media-playback-start-symbolic",
+    "media_next": "media-skip-forward-symbolic",
+    "media_prev": "media-skip-backward-symbolic",
+    "volume_up": "audio-volume-high-symbolic",
+    "volume_down": "audio-volume-low-symbolic",
+    "mute": "audio-volume-muted-symbolic",
+    "mic_mute": "microphone-sensitivity-muted-symbolic",
+    "brightness_up": "display-brightness-symbolic",
+    "brightness_down": "display-brightness-symbolic",
+}
+VALUE_HINTS = {
+    "none": "Sin parámetro",
+    "app": "Comando o app (ej. obs, firefox)",
+    "url": "https://ejemplo.com",
+    "hotkey": "Combinación (ej. ctrl+shift+m)",
+    "text": "Texto que se escribirá",
+    "page_go": "Número de página (ej. 2)",
+    "scene": "Nombre de la escena destino",
+    "folder": "Nombre de la carpeta",
+    "back_scene": "Escena padre",
+    "sequence": "Usa «Editar pasos…» para configurar",
+}
 PRESET_ICONS = {
     "obs":"obs", "twitch":"twitch", "youtube studio":"youtube", "youtube music":"youtube",
     "discord":"discord", "browser":"firefox", "firefox":"firefox", "zoom":"zoom", "google meet":"meet",
@@ -157,7 +192,7 @@ def repair_saved_presets(data):
 
 
 def key_default(i):
-    return {"label": f"Key {i}", "kind": "none", "value": "", "icon": ""}
+    return {"label": f"Tecla {i}", "kind": "none", "value": "", "icon": ""}
 
 
 def blank_scene(name="Default"):
@@ -239,6 +274,34 @@ def _recolored_icon(icon_path, mtime):
     return icon
 
 
+def _resolve_icon_path(icon_path):
+    """Resolve bundled icon paths against the running ASSET_DIR first."""
+    if not icon_path:
+        return None
+    src = Path(icon_path)
+    # If profile.json points to an installed /opt/mirabox-control icon,
+    # prefer the local ASSET_DIR copy so source runs show updated artwork.
+    if src.parent.name == "icons" and (ASSET_DIR / src.name).is_file():
+        return ASSET_DIR / src.name
+    return src if src.is_file() else None
+
+
+def get_preview_icon_path(icon_path):
+    """Return a cached PNG path with near-black marks recolored for dark UI previews."""
+    src = _resolve_icon_path(icon_path)
+    if src is None:
+        return None
+    cache_dir = CONFIG_DIR / "cache-icons"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    mtime = src.stat().st_mtime
+    digest = hashlib.sha1(f"{src.resolve()}|{mtime}".encode("utf-8")).hexdigest()[:16]
+    out = cache_dir / f"{src.stem}-{digest}.png"
+    if not out.is_file():
+        icon = _recolored_icon(str(src), mtime)
+        icon.save(out, "PNG")
+    return out
+
+
 def render_key(i, item, settings):
     """Render the 85x85 key art and write it to CONFIG_DIR/preview-<i>.jpg (quality=92).
 
@@ -256,12 +319,24 @@ def render_key(i, item, settings):
         "drive": ("#202718", "#53b66b"), "spotify": ("#10251c", "#1ed760"),
         "gimp": ("#272315", "#c49d48"), "kdenlive": ("#171c31", "#5c77ff"),
         "vlc": ("#2a1c12", "#ef8b24"),
+        # Semantic palettes for utility / transport / device icons
+        "media-play": ("#10261e", "#2ec27e"),
+        "media-next": ("#10261e", "#2ec27e"),
+        "media-prev": ("#10261e", "#2ec27e"),
+        "volume-up": ("#142438", "#3584e4"),
+        "volume-down": ("#142438", "#3584e4"),
+        "mute": ("#2b171b", "#e01b24"),
+        "mic-mute": ("#2b171b", "#e01b24"),
+        "page-next": ("#1b2430", "#62a0ea"),
+        "page-prev": ("#1b2430", "#62a0ea"),
+        "brightness": ("#2b2210", "#e5a50a"),
+        "keyboard": ("#1d1d34", "#9141ac"),
     }
     S = _SS
     W = H = 85 * S
     image = Image.new("RGB", (W, H), "#15181d")
     draw = ImageDraw.Draw(image)
-    icon_path = Path(item.get("icon", "")) if item.get("icon") else None
+    icon_path = _resolve_icon_path(item.get("icon", ""))
     icon_name = icon_path.stem.casefold() if icon_path else ""
     base, glow = palettes.get(icon_name, ("#20252d", "#596a7d"))
     # Rounded inset with a subtle two-stop vertical gradient.
@@ -610,6 +685,7 @@ def check_for_updates(current_version=None):
         )
         behind = int((proc.stdout or "0").strip() or 0)
         if behind > 0:
+            logging.info("Update check (git): %s new commit(s) available", behind)
             return {
                 "mode": "git",
                 "commits": behind,
@@ -617,9 +693,14 @@ def check_for_updates(current_version=None):
                 "latest": f"+{behind} commit{'s' if behind != 1 else ''}",
                 "url": f"https://github.com/{GITHUB_REPO}",
             }
+        logging.info("Update check (git): up to date")
         return None
 
-    releases = json.loads(_http_get_bytes(RELEASES_API_URL, timeout=12).decode("utf-8"))
+    try:
+        releases = json.loads(_http_get_bytes(RELEASES_API_URL, timeout=12).decode("utf-8"))
+    except Exception as exc:
+        logging.warning("Update check (releases) failed: %s", exc)
+        raise
     if not isinstance(releases, list):
         raise RuntimeError("Respuesta inesperada de GitHub Releases.")
     best = None
@@ -652,6 +733,10 @@ def check_for_updates(current_version=None):
             "deb_url": str(deb_asset.get("browser_download_url") or ""),
             "sums_url": str(sums_asset.get("browser_download_url") or ""),
         }
+    if best is not None:
+        logging.info("Update check (releases): new version %s available (current %s)", best["version"], current)
+    else:
+        logging.info("Update check (releases): up to date (current %s)", current)
     return best
 
 
