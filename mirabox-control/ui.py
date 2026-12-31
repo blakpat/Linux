@@ -131,6 +131,10 @@ drop-down:focus { border-color: #54a9e8; }
 button { border-radius: 9px; }
 toolbarbutton { background: transparent; border: 1px solid transparent; border-radius: 8px; color: #9ba1a8; padding: 7px 12px; font-size: 12px; font-weight: 600; }
 toolbarbutton:hover { background-color: #272a2e; color: #e4e6e8; }
+.win-btn { background: transparent; border: none; border-radius: 8px; padding: 7px 10px; color: #9ba1a8; }
+.win-btn:hover { background-color: #272a2e; color: #e4e6e8; }
+.win-btn.close:hover { background-color: #e01b24; color: #ffffff; }
+.win-sep { background-color: #34383d; min-width: 1px; min-height: 22px; }
 """
 
 PLAIN_FONT = "Cantarell, Inter, 'Segoe UI', sans-serif"
@@ -294,7 +298,55 @@ class MiraBoxApp:
         bar.append(_button("Guía", lambda: webbrowser.open(GUIDE_URL), cls="ghost-btn"))
         bar.append(_button("Reconectar", self._on_reconnect, cls="ghost-btn"))
         bar.append(_button("⚙ Ajustes", self._open_settings, cls="ghost-btn"))
+
+        bar.append(self._build_win_controls())
         return bar
+
+    def _build_win_controls(self):
+        controls = _box(horizontal=True, spacing=2)
+        controls.set_valign(Gtk.Align.CENTER)
+
+        sep = Gtk.Box()
+        sep.add_css_class("win-sep")
+        sep.set_valign(Gtk.Align.CENTER)
+        controls.append(sep)
+
+        min_btn = Gtk.Button(icon_name="window-minimize-symbolic")
+        min_btn.set_tooltip_text("Minimizar")
+        min_btn.add_css_class("win-btn")
+        min_btn.connect("clicked", lambda _b: self.win.minimize())
+        controls.append(min_btn)
+
+        self._max_btn = Gtk.Button(icon_name="window-maximize-symbolic")
+        self._max_btn.set_tooltip_text("Maximizar")
+        self._max_btn.add_css_class("win-btn")
+        self._max_btn.connect("clicked", self._on_maximize_clicked)
+        controls.append(self._max_btn)
+
+        close_btn = Gtk.Button(icon_name="window-close-symbolic")
+        close_btn.set_tooltip_text("Cerrar")
+        close_btn.add_css_class("win-btn")
+        close_btn.add_css_class("close")
+        close_btn.connect("clicked", lambda _b: self.win.close())
+        controls.append(close_btn)
+
+        self.win.connect("notify::maximized", self._update_max_icon)
+        return controls
+
+    def _on_maximize_clicked(self, _btn):
+        win = self.win
+        if win.is_maximized():
+            win.unmaximize()
+        else:
+            win.maximize()
+
+    def _update_max_icon(self, _win, _prop):
+        if self.win.is_maximized():
+            self._max_btn.set_icon_name("window-restore-symbolic")
+            self._max_btn.set_tooltip_text("Restaurar")
+        else:
+            self._max_btn.set_icon_name("window-maximize-symbolic")
+            self._max_btn.set_tooltip_text("Maximizar")
 
     def _build_status_bar(self):
         bar = _box(horizontal=True, spacing=0)
