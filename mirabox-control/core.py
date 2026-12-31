@@ -26,6 +26,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -36,13 +37,14 @@ from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "MiraBox Control"
 APP_ROOT = Path(__file__).resolve().parent
-APP_VERSION_FALLBACK = "0.6.1"
+APP_VERSION_FALLBACK = "0.6.2"
 GITHUB_REPO = "blakpat/Linux"
 RELEASE_TAG_PREFIX = "mirabox-control-v"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
 RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=20"
 DOWNLOAD_URL_PREFIX = f"https://github.com/{GITHUB_REPO}/releases/download/"
 CONFIG_DIR = Path.home() / ".config" / "mirabox-control"
+PORTAL_TOKEN_FILE = CONFIG_DIR / "portal-token.txt"
 LOG_FILE = CONFIG_DIR / "app.log"
 CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 logging.basicConfig(filename=LOG_FILE, level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -615,81 +617,677 @@ def boot_logo(device, path):
         return False
 
 
-# ---- Actions / executor layer (no tkinter) ----
+# ---- Actions / executor layer (Wayland + X11) ----
+
+_HOTKEY_ALIASES = {
+    "ctrl": "Control_L", "control": "Control_L", "control_l": "Control_L", "control_r": "Control_R",
+    "alt": "Alt_L", "alt_l": "Alt_L", "alt_r": "Alt_R",
+    "shift": "Shift_L", "shift_l": "Shift_L", "shift_r": "Shift_R",
+    "super": "Super_L", "meta": "Super_L", "win": "Super_L", "super_l": "Super_L", "super_r": "Super_R",
+    "enter": "Return", "return": "Return",
+    "esc": "Escape", "escape": "Escape",
+    "tab": "Tab", "space": "space", "backspace": "BackSpace",
+    "del": "Delete", "delete": "Delete", "ins": "Insert", "insert": "Insert",
+    "home": "Home", "end": "End", "page_up": "Page_Up", "pageup": "Page_Up",
+    "page_down": "Page_Down", "pagedown": "Page_Down",
+    "left": "Left", "right": "Right", "up": "Up", "down": "Down",
+    "plus": "plus", "minus": "minus", "grave": "grave", "slash": "slash",
+    "backslash": "backslash", "comma": "comma", "period": "period",
+    "semicolon": "semicolon", "apostrophe": "apostrophe", "equal": "equal",
+    "bracketleft": "bracketleft", "bracketright": "bracketright",
+    "print": "Print", "prtsc": "Print",
+}
+
+_FALLBACK_KEYSYMS = {
+    "Control_L": 0xFFE3, "Control_R": 0xFFE4,
+    "Alt_L": 0xFFE9, "Alt_R": 0xFFEA,
+    "Shift_L": 0xFFE1, "Shift_R": 0xFFE2,
+    "Super_L": 0xFFEB, "Super_R": 0xFFEC,
+    "Return": 0xFF0D, "Escape": 0xFF1B, "Tab": 0xFF09, "space": 0x0020,
+    "BackSpace": 0xFF08, "Delete": 0xFFFF, "Insert": 0xFF63,
+    "Home": 0xFF50, "End": 0xFF57, "Page_Up": 0xFF55, "Page_Down": 0xFF56,
+    "Left": 0xFF51, "Up": 0xFF52, "Right": 0xFF53, "Down": 0xFF54,
+    "Print": 0xFF61,
+    "plus": 0x002B, "minus": 0x002D, "grave": 0x0060, "slash": 0x002F,
+    "backslash": 0x005C, "comma": 0x002C, "period": 0x002E,
+    "semicolon": 0x003B, "apostrophe": 0x0027, "equal": 0x003D,
+    "bracketleft": 0x005B, "bracketright": 0x005D,
+}
+for _fn in range(1, 13):
+    _FALLBACK_KEYSYMS[f"F{_fn}"] = 0xFFBE + (_fn - 1)
+
+
+def _is_wayland():
+    return os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
+
+
+def _get_gdk():
+    try:
+        import gi
+        gi.require_version("Gdk", "4.0")
+        from gi.repository import Gdk
+        return Gdk
+    except Exception:
+        return None
+
+
+def _get_gio_glib():
+    from gi.repository import Gio, GLib
+    return Gio, GLib
+
+
+def _char_to_keysym(ch):
+    if ch == "\n":
+        return 0xFF0D
+    if ch == "\t":
+        return 0xFF09
+    Gdk = _get_gdk()
+    if Gdk is not None:
+        kv = Gdk.unicode_to_keyval(ord(ch))
+        if kv and kv != 0xFFFFFF:
+            return int(kv)
+    code = ord(ch)
+    if 0x20 <= code <= 0x7E:
+        return code
+    return 0x01000000 | code
+
+
+def _token_to_keysym(token):
+    raw = str(token or "").strip()
+    if not raw:
+        raise ValueError("Tecla vacía en el atajo.")
+    low = raw.casefold()
+    if low in _HOTKEY_ALIASES:
+        canonical = _HOTKEY_ALIASES[low]
+    elif re.fullmatch(r"f([1-9]|1[0-2])", low):
+        canonical = f"F{low[1:]}"
+    else:
+        canonical = raw
+
+    Gdk = _get_gdk()
+    if Gdk is not None:
+        kv = Gdk.keyval_from_name(canonical)
+        if kv and kv != 0xFFFFFF:
+            return canonical, int(kv)
+        if len(canonical) == 1:
+            kv = Gdk.unicode_to_keyval(ord(canonical))
+            if kv and kv != 0xFFFFFF:
+                return canonical, int(kv)
+
+    if canonical in _FALLBACK_KEYSYMS:
+        return canonical, _FALLBACK_KEYSYMS[canonical]
+    if len(canonical) == 1:
+        return canonical, _char_to_keysym(canonical)
+    raise ValueError(f"Tecla no reconocida en el atajo: «{raw}».")
+
+
+def parse_hotkey(combo):
+    """Parse 'ctrl+shift+s' into a list of (canonical_name, x11_keysym)."""
+    raw = str(combo or "").strip()
+    if not raw:
+        raise ValueError("Configura un atajo de teclado en el campo Valor.")
+    parts = [p.strip() for p in raw.split("+") if p.strip()]
+    if not parts:
+        raise ValueError("Configura un atajo de teclado válido (ej. ctrl+s).")
+    return [_token_to_keysym(p) for p in parts]
 
 
 def _xdotool(*args):
     binary = shutil.which("xdotool")
-    if not binary: raise RuntimeError("Instala xdotool para esta acción (sudo apt install xdotool).")
+    if not binary:
+        raise RuntimeError("Instala xdotool para esta acción (sudo apt install xdotool).")
     subprocess.run([binary, *args], check=True, timeout=10)
 
 
+def trigger_screenshot():
+    """Open interactive screenshot UI via XDG Desktop Portal (Wayland-native) or gnome-screenshot."""
+    try:
+        Gio, GLib = _get_gio_glib()
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        options = GLib.Variant("a{sv}", {"interactive": GLib.Variant("b", True)})
+        bus.call_sync(
+            "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.Screenshot",
+            "Screenshot",
+            GLib.Variant("(sa{sv})", ("", options)),
+            None,
+            Gio.DBusCallFlags.NONE,
+            5000,
+            None,
+        )
+        return
+    except Exception as exc:
+        logging.warning("Screenshot portal unavailable, falling back: %s", exc)
+    gs = shutil.which("gnome-screenshot")
+    if gs:
+        subprocess.Popen(
+            [gs, "-i"],
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return
+    raise RuntimeError("No se pudo abrir la captura de pantalla (ni el portal de escritorio ni gnome-screenshot están disponibles).")
+
+
+def _gnome_direct_hotkey(combo):
+    """Handle common GNOME Shell shortcuts directly over D-Bus without RemoteDesktop prompts."""
+    norm = "+".join(p.strip().casefold() for p in str(combo or "").split("+") if p.strip())
+    if norm in ("super+l", "super_l+l", "meta+l", "win+l"):
+        try:
+            Gio, _GLib = _get_gio_glib()
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            bus.call_sync(
+                "org.gnome.ScreenSaver",
+                "/org/gnome/ScreenSaver",
+                "org.gnome.ScreenSaver",
+                "Lock",
+                None,
+                None,
+                Gio.DBusCallFlags.NONE,
+                3000,
+                None,
+            )
+            return True
+        except Exception:
+            if shutil.which("loginctl"):
+                subprocess.run(["loginctl", "lock-session"], check=True, timeout=5)
+                return True
+    if norm in ("super", "super_l", "super_r"):
+        try:
+            Gio, GLib = _get_gio_glib()
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            res = bus.call_sync(
+                "org.gnome.Shell",
+                "/org/gnome/Shell",
+                "org.freedesktop.DBus.Properties",
+                "Get",
+                GLib.Variant("(ss)", ("org.gnome.Shell", "OverviewActive")),
+                None,
+                Gio.DBusCallFlags.NONE,
+                3000,
+                None,
+            )
+            current = bool(res.unpack()[0])
+            bus.call_sync(
+                "org.gnome.Shell",
+                "/org/gnome/Shell",
+                "org.freedesktop.DBus.Properties",
+                "Set",
+                GLib.Variant("(ssv)", ("org.gnome.Shell", "OverviewActive", GLib.Variant("b", not current))),
+                None,
+                Gio.DBusCallFlags.NONE,
+                3000,
+                None,
+            )
+            return True
+        except Exception as exc:
+            logging.warning("GNOME Overview D-Bus failed: %s", exc)
+    if norm in ("print", "prtsc"):
+        trigger_screenshot()
+        return True
+    return False
+
+
+class _PortalKeyboard:
+    """Wayland RemoteDesktop Portal v2 keyboard injector with persistent restore_token."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._session_handle = None
+        self._bus = None
+        self._token_seq = 0
+
+    def _next_token(self, prefix):
+        self._token_seq += 1
+        return f"mirabox_{prefix}_{os.getpid()}_{self._token_seq}_{int(time.time() * 1000) % 100000}"
+
+    def _load_restore_token(self):
+        try:
+            if PORTAL_TOKEN_FILE.is_file():
+                tok = PORTAL_TOKEN_FILE.read_text(encoding="utf-8").strip()
+                return tok or None
+        except OSError:
+            pass
+        return None
+
+    def _save_restore_token(self, token):
+        if not token:
+            return
+        try:
+            CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+            PORTAL_TOKEN_FILE.write_text(token, encoding="utf-8")
+            os.chmod(PORTAL_TOKEN_FILE, 0o600)
+        except OSError:
+            pass
+
+    def _portal_call(self, method, params, handle_token, timeout_s=30):
+        Gio, GLib = _get_gio_glib()
+        bus = self._bus
+        sender = bus.get_unique_name().lstrip(":").replace(".", "_")
+        req_path = f"/org/freedesktop/portal/desktop/request/{sender}/{handle_token}"
+
+        ctx = GLib.MainContext.new()
+        loop = GLib.MainLoop.new(ctx, False)
+        outcome = {"done": False, "code": None, "results": None}
+
+        def on_response(_conn, _sender, _obj, _iface, _sig, parameters, _user_data=None):
+            code, results = parameters.unpack()
+            outcome["code"] = code
+            outcome["results"] = results
+            outcome["done"] = True
+            loop.quit()
+
+        sub_id = bus.signal_subscribe(
+            "org.freedesktop.portal.Desktop",
+            "org.freedesktop.portal.Request",
+            "Response",
+            req_path,
+            None,
+            Gio.DBusSignalFlags.NO_MATCH_RULE,
+            on_response,
+            None,
+        )
+        # Ensure we use the thread-default context so signal callbacks run on our local loop.
+        ctx.push_thread_default()
+        try:
+            bus.call_sync(
+                "org.freedesktop.portal.Desktop",
+                "/org/freedesktop/portal/desktop",
+                "org.freedesktop.portal.RemoteDesktop",
+                method,
+                params,
+                None,
+                Gio.DBusCallFlags.NONE,
+                10000,
+                None,
+            )
+
+            def on_timeout():
+                if not outcome["done"]:
+                    loop.quit()
+                return False
+
+            timer = GLib.timeout_source_new_seconds(timeout_s)
+            timer.set_callback(lambda *_a: on_timeout())
+            timer.attach(ctx)
+            loop.run()
+            timer.destroy()
+        finally:
+            ctx.pop_thread_default()
+            bus.signal_unsubscribe(sub_id)
+
+        if not outcome["done"]:
+            raise RuntimeError("Tiempo de espera agotado esperando el permiso de teclado de GNOME.")
+        if outcome["code"] != 0:
+            raise RuntimeError(
+                "Permiso de teclado cancelado en GNOME. Vuelve a pulsar la tecla y acepta el diálogo del sistema."
+            )
+        return outcome["results"] or {}
+
+    def _ensure_session(self):
+        Gio, GLib = _get_gio_glib()
+        if self._session_handle and self._bus is not None:
+            return self._bus, self._session_handle
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        self._bus = bus
+
+        # 1. CreateSession
+        ht = self._next_token("req")
+        st = self._next_token("sess")
+        opts = {
+            "handle_token": GLib.Variant("s", ht),
+            "session_handle_token": GLib.Variant("s", st),
+        }
+        res = self._portal_call("CreateSession", GLib.Variant("(a{sv})", (opts,)), ht, timeout_s=10)
+        session_handle = str(res.get("session_handle", ""))
+        if not session_handle:
+            raise RuntimeError("El portal RemoteDesktop no devolvió una sesión válida.")
+
+        # 2. SelectDevices (1 = KEYBOARD, persist_mode = 2 -> persist until revoked)
+        ht = self._next_token("sel")
+        sel_opts = {
+            "handle_token": GLib.Variant("s", ht),
+            "types": GLib.Variant("u", 1),
+            "persist_mode": GLib.Variant("u", 2),
+        }
+        restore_token = self._load_restore_token()
+        if restore_token:
+            sel_opts["restore_token"] = GLib.Variant("s", restore_token)
+        self._portal_call("SelectDevices", GLib.Variant("(oa{sv})", (session_handle, sel_opts)), ht, timeout_s=10)
+
+        # 3. Start (may show one-time GNOME permission dialog; subsequent calls reuse restore_token)
+        ht = self._next_token("start")
+        start_opts = {"handle_token": GLib.Variant("s", ht)}
+        start_res = self._portal_call("Start", GLib.Variant("(osa{sv})", (session_handle, "", start_opts)), ht, timeout_s=30)
+        new_token = start_res.get("restore_token")
+        if new_token:
+            self._save_restore_token(str(new_token))
+
+        self._session_handle = session_handle
+        logging.info("RemoteDesktop portal session established")
+        return bus, session_handle
+
+    def _notify_keysym(self, bus, session_handle, keysym, state):
+        _Gio, GLib = _get_gio_glib()
+        bus.call_sync(
+            "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.RemoteDesktop",
+            "NotifyKeyboardKeysym",
+            GLib.Variant("(oa{sv}iu)", (session_handle, {}, int(keysym), int(state))),
+            None,
+            _Gio.DBusCallFlags.NONE,
+            3000,
+            None,
+        )
+
+    def _invalidate(self):
+        self._session_handle = None
+
+    def send_hotkey(self, keysyms):
+        with self._lock:
+            for attempt in range(2):
+                try:
+                    bus, session = self._ensure_session()
+                    for ks in keysyms:
+                        self._notify_keysym(bus, session, ks, 1)
+                        time.sleep(0.012)
+                    for ks in reversed(keysyms):
+                        self._notify_keysym(bus, session, ks, 0)
+                        time.sleep(0.012)
+                    return
+                except RuntimeError:
+                    self._invalidate()
+                    raise
+                except Exception as exc:
+                    self._invalidate()
+                    if attempt == 1:
+                        raise RuntimeError(f"Error enviando atajo por Wayland Portal: {exc}") from exc
+
+    def send_text(self, text):
+        with self._lock:
+            for attempt in range(2):
+                try:
+                    bus, session = self._ensure_session()
+                    for ch in text:
+                        ks = _char_to_keysym(ch)
+                        self._notify_keysym(bus, session, ks, 1)
+                        time.sleep(0.008)
+                        self._notify_keysym(bus, session, ks, 0)
+                        time.sleep(0.008)
+                    return
+                except RuntimeError:
+                    self._invalidate()
+                    raise
+                except Exception as exc:
+                    self._invalidate()
+                    if attempt == 1:
+                        raise RuntimeError(f"Error escribiendo texto por Wayland Portal: {exc}") from exc
+
+
+_PORTAL_KB = _PortalKeyboard()
+
+
 def open_url(value):
-    webbrowser.open(value)
+    url = str(value or "").strip()
+    if not url:
+        raise RuntimeError("Configura una URL en el campo Valor.")
+    if "://" not in url:
+        url = f"https://{url}"
+    xdg_open = shutil.which("xdg-open")
+    if xdg_open:
+        subprocess.Popen(
+            [xdg_open, url],
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return
+    webbrowser.open(url)
 
 
 def open_app(value):
-    subprocess.Popen(shlex.split(value), start_new_session=True)
+    raw = str(value or "").strip()
+    if not raw:
+        raise RuntimeError("Configura un comando o aplicación en el campo Valor.")
+    parts = [os.path.expanduser(p) for p in shlex.split(raw)]
+    if not parts:
+        raise RuntimeError("Configura un comando o aplicación en el campo Valor.")
+    exe = parts[0]
+    if exe == "screenshot" or (exe == "gnome-screenshot" and not shutil.which("gnome-screenshot")):
+        trigger_screenshot()
+        return
+    resolved = shutil.which(exe) or (exe if Path(exe).is_file() else None)
+    if not resolved:
+        raise RuntimeError(f"No se encontró «{exe}». Comprueba que esté instalada.")
+    parts[0] = resolved
+    subprocess.Popen(
+        parts,
+        start_new_session=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def type_text(value):
-    _xdotool("type", "--clearmodifiers", "--", value)
+    text = str(value or "")
+    if not text:
+        raise RuntimeError("Configura un texto en el campo Valor.")
+    if _is_wayland():
+        try:
+            _PORTAL_KB.send_text(text)
+            return
+        except RuntimeError as portal_err:
+            if "cancelado" in str(portal_err).casefold() or "agotado" in str(portal_err).casefold():
+                raise
+            logging.warning("Portal text injection failed, trying CLI fallback: %s", portal_err)
+        wtype = shutil.which("wtype")
+        if wtype:
+            subprocess.run([wtype, "--", text], check=True, timeout=10)
+            return
+        ydotool = shutil.which("ydotool")
+        if ydotool:
+            subprocess.run([ydotool, "type", "--", text], check=True, timeout=10)
+            return
+    _xdotool("type", "--clearmodifiers", "--", text)
 
 
 def press_hotkey(value):
-    _xdotool("key", "--clearmodifiers", value)
+    raw = str(value or "").strip()
+    if not raw:
+        raise RuntimeError("Configura un atajo de teclado en el campo Valor.")
+    if _is_wayland() and _gnome_direct_hotkey(raw):
+        return
+    parsed = parse_hotkey(raw)
+    keysyms = [ks for _name, ks in parsed]
+    if _is_wayland():
+        try:
+            _PORTAL_KB.send_hotkey(keysyms)
+            return
+        except RuntimeError as portal_err:
+            if "cancelado" in str(portal_err).casefold() or "agotado" in str(portal_err).casefold():
+                raise
+            logging.warning("Portal hotkey injection failed, trying CLI fallback: %s", portal_err)
+        if shutil.which("xdotool"):
+            try:
+                _xdotool("key", "--clearmodifiers", raw)
+                return
+            except Exception:
+                pass
+        raise RuntimeError("No se pudo enviar el atajo en Wayland. Acepta el permiso de teclado de GNOME o instala wtype/ydotool.")
+    _xdotool("key", "--clearmodifiers", raw)
 
 
 def _run_step(kind, value):
-    if kind == "app": open_app(value)
-    elif kind == "url": open_url(value)
-    elif kind == "text": type_text(value)
-    elif kind == "hotkey": press_hotkey(value)
+    if kind == "app":
+        open_app(value)
+    elif kind == "url":
+        open_url(value)
+    elif kind == "text":
+        type_text(value)
+    elif kind == "hotkey":
+        press_hotkey(value)
+    elif kind in ("delay", "wait"):
+        try:
+            ms = int(float(value))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Pausa no válida: «{value}». Usa milisegundos (ej. delay:500).") from exc
+        ms = max(0, min(30000, ms))
+        time.sleep(ms / 1000.0)
+    else:
+        raise ValueError(f"Tipo de paso desconocido: «{kind}». Usa app:, url:, hotkey:, text: o delay:.")
 
 
 def run_sequence(value):
-    """Parse steps "app:...", "url:...", "text:...", "hotkey:..." and run them."""
-    for step in [s.strip() for s in value.splitlines() if s.strip()]:
+    """Parse steps 'app:...', 'url:...', 'text:...', 'hotkey:...', 'delay:<ms>' and run them."""
+    steps = [s.strip() for s in str(value or "").splitlines() if s.strip() and not s.strip().startswith("#")]
+    if not steps:
+        raise RuntimeError("La secuencia está vacía. Pulsa «Editar pasos…» para añadir acciones.")
+    for idx, step in enumerate(steps):
+        if ":" not in step:
+            raise ValueError(f"Paso no válido: «{step}». Usa app:, url:, hotkey:, text: o delay:.")
         step_kind, _, step_value = step.partition(":")
-        _run_step(step_kind.strip(), step_value.strip())
+        _run_step(step_kind.strip().casefold(), step_value.strip())
+        if idx < len(steps) - 1:
+            time.sleep(0.06)
+
+
+def _mpris_action(kind):
+    method = {"media_play": "PlayPause", "media_next": "Next", "media_prev": "Previous"}[kind]
+    Gio, GLib = _get_gio_glib()
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    names_res = bus.call_sync(
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "ListNames",
+        None,
+        None,
+        Gio.DBusCallFlags.NONE,
+        3000,
+        None,
+    )
+    players = [n for n in names_res.unpack()[0] if str(n).startswith("org.mpris.MediaPlayer2.")]
+    if not players:
+        raise RuntimeError("No hay ningún reproductor multimedia activo.")
+
+    # Prefer a player currently Playing; tolerate AccessDenied peers (e.g. confined snaps).
+    ordered = []
+    for p in players:
+        try:
+            st = bus.call_sync(
+                p,
+                "/org/mpris/MediaPlayer2",
+                "org.freedesktop.DBus.Properties",
+                "Get",
+                GLib.Variant("(ss)", ("org.mpris.MediaPlayer2.Player", "PlaybackStatus")),
+                None,
+                Gio.DBusCallFlags.NONE,
+                1500,
+                None,
+            ).unpack()[0]
+            if st == "Playing":
+                ordered.insert(0, p)
+            else:
+                ordered.append(p)
+        except Exception:
+            ordered.append(p)
+
+    last_err = None
+    for p in ordered:
+        try:
+            bus.call_sync(
+                p,
+                "/org/mpris/MediaPlayer2",
+                "org.mpris.MediaPlayer2.Player",
+                method,
+                None,
+                None,
+                Gio.DBusCallFlags.NONE,
+                2000,
+                None,
+            )
+            return
+        except Exception as exc:
+            last_err = exc
+    raise RuntimeError(f"No se pudo controlar el reproductor multimedia ({last_err}).")
 
 
 def media_action(kind):
-    """playerctl with X11 xdotool fallback for play/next/prev."""
+    """playerctl -> native MPRIS D-Bus -> X11 xdotool fallback for play/next/prev."""
+    if kind not in ("media_play", "media_next", "media_prev"):
+        raise ValueError(f"Unknown media action: {kind!r}")
     playerctl = shutil.which("playerctl")
     if playerctl:
         command = {"media_play": "play-pause", "media_next": "next", "media_prev": "previous"}[kind]
-        subprocess.run([playerctl, command], check=True, timeout=5)
+        proc = subprocess.run([playerctl, command], timeout=5, capture_output=True, text=True)
+        if proc.returncode == 0:
+            return
+    try:
+        _mpris_action(kind)
         return
-    if os.environ.get("XDG_SESSION_TYPE") == "wayland":
-        raise RuntimeError("No se encontró playerctl. Instálalo para usar controles multimedia en Wayland.")
+    except RuntimeError as exc:
+        if _is_wayland():
+            raise exc
+        logging.warning("MPRIS fallback failed on X11: %s", exc)
     _xdotool("key", {"media_play": "XF86AudioPlay", "media_next": "XF86AudioNext", "media_prev": "XF86AudioPrev"}[kind])
 
 
 def audio_action(kind):
-    """wpctl set-sink-volume/set-sink-mute/set-source-mute with X11 fallback.
+    """PipeWire wpctl (correct syntax) -> pactl -> amixer -> X11 xdotool fallback.
 
     kind: "volume_up" | "volume_down" | "mute" | "mic_mute".
     """
-    spec = {
-        "volume_up": ("set-sink-volume", "@DEFAULT_AUDIO_SINK@", "5%+"),
-        "volume_down": ("set-sink-volume", "@DEFAULT_AUDIO_SINK@", "5%-"),
-        "mute": ("set-sink-mute", "@DEFAULT_AUDIO_SINK@", "toggle"),
-        "mic_mute": ("set-source-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"),
-    }.get(kind)
-    if spec is None:
+    wpctl_specs = {
+        "volume_up": ("set-volume", "-l", "1.5", "@DEFAULT_AUDIO_SINK@", "5%+"),
+        "volume_down": ("set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"),
+        "mute": ("set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"),
+        "mic_mute": ("set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"),
+    }
+    if kind not in wpctl_specs:
         raise ValueError(f"Unknown audio action: {kind!r}")
-    _audio_action(*spec)
 
-
-def _audio_action(operation, target, amount):
     wpctl = shutil.which("wpctl")
     if wpctl:
-        subprocess.run([wpctl, operation, target, amount], check=True, timeout=5)
+        subprocess.run([wpctl, *wpctl_specs[kind]], check=True, timeout=5)
         return
-    if os.environ.get("XDG_SESSION_TYPE") == "wayland":
-        raise RuntimeError("No se encontró wpctl. Instala wireplumber para controlar audio en Wayland.")
-    _xdotool("key", {"set-sink-volume": "XF86AudioRaiseVolume", "set-sink-mute": "XF86AudioMute"}.get(operation, "XF86AudioMicMute"))
+
+    pactl = shutil.which("pactl")
+    if pactl:
+        pactl_specs = {
+            "volume_up": ("set-sink-volume", "@DEFAULT_SINK@", "+5%"),
+            "volume_down": ("set-sink-volume", "@DEFAULT_SINK@", "-5%"),
+            "mute": ("set-sink-mute", "@DEFAULT_SINK@", "toggle"),
+            "mic_mute": ("set-source-mute", "@DEFAULT_SOURCE@", "toggle"),
+        }
+        subprocess.run([pactl, *pactl_specs[kind]], check=True, timeout=5)
+        return
+
+    amixer = shutil.which("amixer")
+    if amixer:
+        amixer_specs = {
+            "volume_up": ("set", "Master", "5%+"),
+            "volume_down": ("set", "Master", "5%-"),
+            "mute": ("set", "Master", "toggle"),
+            "mic_mute": ("set", "Capture", "toggle"),
+        }
+        subprocess.run([amixer, *amixer_specs[kind]], check=True, timeout=5)
+        return
+
+    if _is_wayland():
+        raise RuntimeError("No se encontró wpctl, pactl ni amixer para controlar el audio.")
+    xf_keys = {
+        "volume_up": "XF86AudioRaiseVolume",
+        "volume_down": "XF86AudioLowerVolume",
+        "mute": "XF86AudioMute",
+        "mic_mute": "XF86AudioMicMute",
+    }
+    _xdotool("key", xf_keys[kind])
 
 
 def change_brightness(current, delta):

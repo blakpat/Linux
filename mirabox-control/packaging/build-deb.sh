@@ -44,6 +44,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: MiraBox Control contributors
 Depends: gir1.2-gtk-4.0, gir1.2-adw-1, python3-gi, python3 (>= 3.12), python3 (<< 3.13), xdotool, libhidapi-libusb0, libusb-1.0-0
+Recommends: playerctl
 Description: Controlador de escritorio para MiraBox HSV293S
  Configura escenas, páginas, iconos y acciones para MiraBox Stream Dock 293S.
 CONTROL

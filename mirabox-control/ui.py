@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -310,6 +311,8 @@ class MiraBoxApp:
         self._toast_overlay = None
         self._active_file_dialog = None
         self._status_text = "Listo"
+        self._action_queue = queue.Queue()
+        self._action_worker_started = False
 
         # Ordered action list for Adw.ComboRow ("none" at index 0)
         self._kind_list = ["none", *[kind for _g, _l, kind in FUNCTIONS]]
@@ -343,6 +346,9 @@ class MiraBoxApp:
         GLib.timeout_add(3000, self._maybe_check_updates)
         GLib.timeout_add(5000, self._check_app_scene)
         GLib.timeout_add_seconds(6 * 3600, self._periodic_update_check)
+        if not self._action_worker_started:
+            self._action_worker_started = True
+            threading.Thread(target=self._action_worker, daemon=True).start()
 
     def _maybe_minimize(self):
         if self.win is not None and self.data["settings"].get("start_minimized"):
@@ -358,6 +364,7 @@ class MiraBoxApp:
 
     def _on_shutdown(self):
         self._running = False
+        self._action_queue.put(None)
         self._close_device()
 
     # ------------------------------------------------------------------
@@ -743,10 +750,12 @@ class MiraBoxApp:
         self.props_title.set_hexpand(True)
         head.append(self.props_title)
 
+        self.test_button = _icon_button("media-playback-start-symbolic", "Probar acción de esta tecla", lambda: self.run_action(self.selected_key))
         self.copy_button = _icon_button("edit-copy-symbolic", "Copiar configuración de tecla", self._copy_key)
         self.paste_button = _icon_button("edit-paste-symbolic", "Pegar en esta tecla", self._paste_key)
         self.paste_button.set_sensitive(False)
         self.delete_button = _icon_button("user-trash-symbolic", "Limpiar tecla", self._delete_key, ["flat", "destructive-action"])
+        head.append(self.test_button)
         head.append(self.copy_button)
         head.append(self.paste_button)
         head.append(self.delete_button)
@@ -1189,6 +1198,11 @@ class MiraBoxApp:
                 kind, payload = self.events.get_nowait()
                 if kind == "run":
                     self.run_action(payload)
+                elif kind == "action_ok":
+                    self._set_status(payload)
+                elif kind == "action_error":
+                    self._set_status(payload)
+                    self._toast(payload, timeout=4)
                 elif kind == "connected":
                     self._set_pill("connected", payload)
                     self._set_status(payload)
@@ -1314,49 +1328,108 @@ class MiraBoxApp:
     # ------------------------------------------------------------------
     # physical key actions
     # ------------------------------------------------------------------
+    def _action_worker(self):
+        """Serialize external actions off the GTK main thread so D-Bus portals/delays never freeze UI."""
+        while True:
+            task = self._action_queue.get()
+            if task is None:
+                return
+            key, label, kind, value = task
+            try:
+                if kind == "app":
+                    core.open_app(value)
+                elif kind == "url":
+                    core.open_url(value)
+                elif kind == "text":
+                    core.type_text(value)
+                elif kind == "hotkey":
+                    core.press_hotkey(value)
+                elif kind == "sequence":
+                    core.run_sequence(value)
+                elif kind in ("media_play", "media_next", "media_prev"):
+                    core.media_action(kind)
+                elif kind in ("volume_up", "volume_down", "mute", "mic_mute"):
+                    core.audio_action(kind)
+                self.events.put(("action_ok", f"Tecla {key} · {label}"))
+            except Exception as exc:
+                logging.exception("Action failed for key %s (%s)", key, kind)
+                self.events.put(("action_error", f"Tecla {key}: {exc}"))
+
     def run_action(self, key):
         item = self.keys[str(key)]
         kind = item.get("kind", "none")
-        value = item.get("value", "")
+        value = str(item.get("value", "") or "")
+        label = item.get("label", "") or f"Tecla {key}"
+        logging.info("Run key=%s label=%r kind=%s", key, label, kind)
         try:
-            logging.info("Run key=%s label=%r kind=%s", key, item.get("label", ""), kind)
-            if kind == "app":
-                core.open_app(value)
-            elif kind == "url":
-                core.open_url(value)
-            elif kind == "text":
-                core.type_text(value)
-            elif kind == "hotkey":
-                core.press_hotkey(value)
-            elif kind == "sequence":
-                core.run_sequence(value)
-            elif kind == "page_prev":
+            if kind == "none":
+                self._set_status(f"Tecla {key} sin acción asignada")
+                return
+            if kind == "page_prev":
                 self._change_page(-1)
-            elif kind == "page_next":
+                self._set_status(f"Tecla {key} · {label}")
+                return
+            if kind == "page_next":
                 self._change_page(1)
-            elif kind == "page_go":
-                self._goto_page(max(0, int(value or "1") - 1))
-            elif kind == "scene" and value in self.data["scenes"]:
-                self._select_scene_value(value)
-            elif kind == "folder" and value in self.data["scenes"]:
-                self._select_scene_value(value)
-                self.scene["page"] = 0
+                self._set_status(f"Tecla {key} · {label}")
+                return
+            if kind == "page_go":
+                match = re.search(r"\d+", value)
+                if not match:
+                    msg = "Indica un número de página válido"
+                    self._set_status(msg)
+                    self._toast(msg, timeout=4)
+                    return
+                self._goto_page(max(0, int(match.group(0)) - 1))
+                self._set_status(f"Tecla {key} · {label}")
+                return
+            if kind == "scene":
+                target = value.strip()
+                if target not in self.data["scenes"]:
+                    msg = f"Escena no encontrada: «{target}»"
+                    self._set_status(msg)
+                    self._toast(msg, timeout=4)
+                    return
+                self._select_scene_value(target)
+                self._set_status(f"Tecla {key} · {label}")
+                return
+            if kind == "folder":
+                target = value.strip()
+                if target not in self.data["scenes"]:
+                    msg = f"Carpeta no encontrada: «{target}»"
+                    self._set_status(msg)
+                    self._toast(msg, timeout=4)
+                    return
+                self.data["selected_scene"] = target
+                self.data["scenes"][target]["page"] = 0
                 core.save_profile(self.data)
                 self._refresh_all()
-            elif kind == "back_scene" and value in self.data["scenes"]:
-                self._select_scene_value(value)
-            elif kind in ("media_play", "media_next", "media_prev"):
-                core.media_action(kind)
-            elif kind in ("volume_up", "volume_down", "mute", "mic_mute"):
-                core.audio_action(kind)
-            elif kind in ("brightness_up", "brightness_down"):
+                self._set_status(f"Tecla {key} · {label}")
+                return
+            if kind == "back_scene":
+                target = value.strip() or self.scene.get("parent", "")
+                if target not in self.data["scenes"]:
+                    msg = "No hay escena anterior asignada"
+                    self._set_status(msg)
+                    self._toast(msg, timeout=4)
+                    return
+                self._select_scene_value(target)
+                self._set_status(f"Tecla {key} · {label}")
+                return
+            if kind in ("brightness_up", "brightness_down"):
                 current = int(self.data["settings"].get("brightness", 80))
                 delta = 10 if kind == "brightness_up" else -10
                 self.set_brightness(core.change_brightness(current, delta))
-            self._set_status(f"Tecla {key} · {item.get('label', '')}")
+                return
+
+            # External/blocking actions run serialized on the background action worker.
+            self._action_queue.put((key, label, kind, value))
+            self._set_status(f"Ejecutando tecla {key} · {label}…")
         except Exception as exc:
             logging.exception("Action failed for key %s", key)
-            self._set_status(f"No se pudo ejecutar tecla {key}: {exc}")
+            msg = f"Tecla {key}: {exc}"
+            self._set_status(msg)
+            self._toast(msg, timeout=4)
 
     def _select_scene_value(self, value):
         if value in self.data["scenes"]:
@@ -2310,6 +2383,7 @@ class MiraBoxApp:
             ("+ URL", "url:https://ejemplo.com"),
             ("+ Atajo", "hotkey:ctrl+s"),
             ("+ Texto", "text:Hola"),
+            ("+ Pausa", "delay:500"),
         ):
             b = Gtk.Button(label=lbl)
             b.add_css_class("flow-chip")
