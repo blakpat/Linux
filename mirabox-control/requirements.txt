@@ -1,0 +1,3 @@
+Pillow>=10.0
+pyudev>=0.24; sys_platform == "linux"
+streamdock @ git+https://github.com/MiraboxSpace/Linux-StreamDock-PythonSDK.git@fc124cb5bc8fe0cd6c72d3f2af80588adc7dcffb#subdirectory=Python-SDK
