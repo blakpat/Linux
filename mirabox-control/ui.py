@@ -149,7 +149,33 @@ list.navigation-sidebar > row.section-header-row:hover {
     border: 1px solid #30353d;
     border-radius: 20px;
     padding: 18px;
-    box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 2px 8px rgba(0, 0, 0, 0.45), 0 14px 34px rgba(0, 0, 0, 0.30);
+}
+@keyframes tile-drop-pop {
+    0%   { transform: scale(1.0); }
+    40%  { transform: scale(1.09); box-shadow: 0 0 0 3px rgba(87, 227, 137, 0.55); }
+    100% { transform: scale(1.0); }
+}
+@keyframes tile-hw-press {
+    0%   { transform: scale(1.0); }
+    30%  { transform: scale(0.91); border-color: #78aeed; box-shadow: 0 0 0 4px rgba(53, 132, 228, 0.55); }
+    100% { transform: scale(1.0); }
+}
+@keyframes deck-slide-next {
+    0%   { opacity: 0.42; transform: translateX(18px); }
+    100% { opacity: 1.0; transform: translateX(0px); }
+}
+@keyframes deck-slide-prev {
+    0%   { opacity: 0.42; transform: translateX(-18px); }
+    100% { opacity: 1.0; transform: translateX(0px); }
+}
+@keyframes deck-fade-in {
+    0%   { opacity: 0.42; transform: scale(0.985); }
+    100% { opacity: 1.0; transform: scale(1.0); }
+}
+@keyframes inspector-fade {
+    0%   { opacity: 0.72; }
+    100% { opacity: 1.0; }
 }
 .tile-btn {
     background-color: #1b1e24;
@@ -158,10 +184,14 @@ list.navigation-sidebar > row.section-header-row:hover {
     padding: 2px;
     min-width: 88px;
     min-height: 88px;
-    transition: border-color 120ms ease, box-shadow 120ms ease;
+    transition: border-color 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 130ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .tile-btn:hover {
     border-color: #636b78;
+    transform: scale(1.028);
+}
+.tile-btn:active {
+    transform: scale(0.955);
 }
 .tile-btn.selected {
     border-color: @accent_color;
@@ -169,10 +199,52 @@ list.navigation-sidebar > row.section-header-row:hover {
 }
 .tile-btn.drop-hover {
     border-color: #57e389;
-    box-shadow: 0 0 0 2px rgba(87, 227, 137, 0.40);
+    box-shadow: 0 0 0 3px rgba(87, 227, 137, 0.42);
+    transform: scale(1.055);
+}
+.tile-btn.drop-pop {
+    animation: tile-drop-pop 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.tile-btn.hw-press {
+    animation: tile-hw-press 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .tile-btn image {
     border-radius: 10px;
+}
+.deck-slide-next {
+    animation: deck-slide-next 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.deck-slide-prev {
+    animation: deck-slide-prev 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.deck-fade-in {
+    animation: deck-fade-in 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.inspector-fade {
+    animation: inspector-fade 150ms ease;
+}
+.cat-chevron {
+    transition: -gtk-icon-transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    -gtk-icon-transform: rotate(0deg);
+}
+.cat-chevron.expanded {
+    -gtk-icon-transform: rotate(90deg);
+}
+.action-row {
+    border-radius: 8px;
+    padding: 4px 2px 4px 12px;
+    transition: background-color 120ms ease;
+}
+.action-row:hover {
+    background-color: alpha(@view_fg_color, 0.06);
+}
+list.navigation-sidebar > row.cat-group-row {
+    background-color: transparent;
+    padding: 0;
+    min-height: 0;
+}
+list.navigation-sidebar > row.cat-group-row:hover {
+    background-color: transparent;
 }
 
 .inspector-card {
@@ -649,7 +721,9 @@ class MiraBoxApp:
         self._scene_row_names = []
         self.visible_functions = []
         self._row_to_function = {}
+        self._category_widgets = {}
         self._expanded_groups = {"Navegación", "Sistema"}
+        self._pulse_timers = {}
         self._pending_update = None
         self._update_busy = False
         self._update_banner = None
@@ -1093,6 +1167,42 @@ class MiraBoxApp:
             self.tile_grid.attach(tile, (i - 1) % 5, (i - 1) // 5, 1, 1)
             self.tiles[i] = tile
 
+    def _pulse_widget_class(self, widget, cls, duration_ms=340):
+        if widget is None or not _animations_enabled():
+            return
+        key = id(widget)
+        prev = self._pulse_timers.pop(key, None)
+        if prev is not None:
+            try:
+                GLib.source_remove(prev)
+            except Exception:
+                pass
+        widget.remove_css_class(cls)
+        # Defer re-adding by one tick so GTK4 reliably restarts the CSS keyframe
+        def start():
+            widget.add_css_class(cls)
+            def stop():
+                widget.remove_css_class(cls)
+                self._pulse_timers.pop(key, None)
+                return False
+            self._pulse_timers[key] = GLib.timeout_add(duration_ms, stop)
+            return False
+        self._pulse_timers[key] = GLib.idle_add(start)
+
+    def _animate_deck(self, mode="fade"):
+        grid = getattr(self, "tile_grid", None)
+        if grid is None or not _animations_enabled():
+            return
+        for c in ("deck-slide-next", "deck-slide-prev", "deck-fade-in"):
+            grid.remove_css_class(c)
+        cls = "deck-slide-next" if mode == "next" else ("deck-slide-prev" if mode == "prev" else "deck-fade-in")
+        self._pulse_widget_class(grid, cls, duration_ms=260)
+
+    def _flash_tile(self, key_num, cls="hw-press", duration_ms=300):
+        tile = self.tiles.get(key_num)
+        if tile is not None:
+            self._pulse_widget_class(tile, cls, duration_ms=duration_ms)
+
     def _handle_tile_drop(self, key_num, tile_btn):
         tile_btn.remove_css_class("drop-hover")
         return self._drop_on_key(key_num)
@@ -1104,6 +1214,7 @@ class MiraBoxApp:
             return False
         self.selected_key = key_num
         self._assign_function(*function)
+        self._flash_tile(key_num, "drop-pop", duration_ms=360)
         return True
 
     def _build_inspector(self):
@@ -1118,7 +1229,7 @@ class MiraBoxApp:
         self.props_title.set_hexpand(True)
         head.append(self.props_title)
 
-        self.test_button = _icon_button("media-playback-start-symbolic", "Probar acción de esta tecla", lambda: self.run_action(self.selected_key))
+        self.test_button = _icon_button("media-playback-start-symbolic", "Probar acción de esta tecla", lambda: (self._flash_tile(self.selected_key, "hw-press", 300), self.run_action(self.selected_key)))
         self.copy_button = _icon_button("edit-copy-symbolic", "Copiar configuración de tecla", self._copy_key)
         self.paste_button = _icon_button("edit-paste-symbolic", "Pegar en esta tecla", self._paste_key)
         self.paste_button.set_sensitive(False)
@@ -1231,14 +1342,27 @@ class MiraBoxApp:
     def _toggle_category(self, group):
         if group in self._expanded_groups:
             self._expanded_groups.discard(group)
+            expanded = False
         else:
             self._expanded_groups.add(group)
+            expanded = True
+        widgets = self._category_widgets.get(group)
+        if widgets is not None:
+            revealer, chev, hdr_btn = widgets
+            revealer.set_reveal_child(expanded)
+            if expanded:
+                chev.add_css_class("expanded")
+            else:
+                chev.remove_css_class("expanded")
+            hdr_btn.set_tooltip_text(f"{'Ocultar' if expanded else 'Mostrar'} {group}")
+            return
         self._fill_library()
 
     def _fill_library(self):
         _clear_listbox(self.library_list)
         self.visible_functions = []
         self._row_to_function = {}
+        self._category_widgets = {}
 
         cat_idx = self.category_dropdown.get_selected()
         category = CATEGORIES[cat_idx] if 0 <= cat_idx < len(CATEGORIES) else "Todas"
@@ -1260,6 +1384,7 @@ class MiraBoxApp:
                 continue
             grouped.setdefault(group, []).append(entry)
 
+        anim_ok = _animations_enabled()
         for group, items in grouped.items():
             expanded = force_expand or (group in self._expanded_groups)
 
@@ -1288,9 +1413,12 @@ class MiraBoxApp:
             count_lbl.set_valign(Gtk.Align.CENTER)
             hdr_box.append(count_lbl)
 
-            chev = Gtk.Image.new_from_icon_name("pan-down-symbolic" if expanded else "pan-end-symbolic")
+            chev = Gtk.Image.new_from_icon_name("pan-end-symbolic")
             chev.set_pixel_size(14)
             chev.add_css_class("dim-label")
+            chev.add_css_class("cat-chevron")
+            if expanded:
+                chev.add_css_class("expanded")
             hdr_box.append(chev)
 
             hdr_btn.set_child(hdr_box)
@@ -1298,19 +1426,23 @@ class MiraBoxApp:
             header_row.set_child(hdr_btn)
             self.library_list.append(header_row)
 
-            if not expanded:
-                continue
+            # Animated accordion container using native Gtk.Revealer
+            group_row = Gtk.ListBoxRow()
+            group_row.set_selectable(False)
+            group_row.set_activatable(False)
+            group_row.add_css_class("cat-group-row")
 
+            revealer = Gtk.Revealer()
+            revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN if anim_ok else Gtk.RevealerTransitionType.NONE)
+            revealer.set_transition_duration(200 if anim_ok else 0)
+
+            items_box = _box(spacing=1)
             for entry in items:
                 _grp, label, kind, default_value, _icon_stem, sym_icon = entry
                 self.visible_functions.append(entry)
 
-                row = Gtk.ListBoxRow()
                 content = _box(horizontal=True, spacing=10)
-                content.set_margin_top(4)
-                content.set_margin_bottom(4)
-                content.set_margin_start(12)
-                content.set_margin_end(2)
+                content.add_css_class("action-row")
 
                 icon = Gtk.Image.new_from_icon_name(sym_icon)
                 icon.set_pixel_size(16)
@@ -1325,21 +1457,25 @@ class MiraBoxApp:
                 add_btn = _icon_button(
                     "list-add-symbolic",
                     f"Asignar «{label}» a la tecla seleccionada",
-                    lambda ent=entry: self._assign_function(*ent),
+                    lambda ent=entry: (self._assign_function(*ent), self._flash_tile(self.selected_key, "drop-pop", 360)),
                 )
                 add_btn.set_opacity(0.7)
                 content.append(add_btn)
 
-                row.set_child(content)
                 tip = f"{label} — {default_value}" if default_value else f"{label} — arrastra a una tecla o pulsa +"
-                row.set_tooltip_text(tip)
+                content.set_tooltip_text(tip)
 
                 drag = Gtk.DragSource(actions=Gdk.DragAction.COPY)
                 drag.connect("prepare", lambda *_a, ent=entry: self._on_library_drag(*ent))
-                row.add_controller(drag)
+                content.add_controller(drag)
 
-                self._row_to_function[row] = entry
-                self.library_list.append(row)
+                items_box.append(content)
+
+            revealer.set_child(items_box)
+            revealer.set_reveal_child(expanded)
+            group_row.set_child(revealer)
+            self.library_list.append(group_row)
+            self._category_widgets[group] = (revealer, chev, hdr_btn)
 
     def _on_library_drag(self, group, label, kind, default_value=None, icon_stem=None, sym_icon=None):
         self._drag_function = (group, label, kind, default_value, icon_stem, sym_icon)
@@ -1650,6 +1786,7 @@ class MiraBoxApp:
             while True:
                 kind, payload = self.events.get_nowait()
                 if kind == "run":
+                    self._flash_tile(payload, "hw-press", duration_ms=300)
                     self.run_action(payload)
                 elif kind == "wake":
                     self.wake_device()
@@ -1912,9 +2049,12 @@ class MiraBoxApp:
             self._toast(msg, timeout=4)
 
     def _select_scene_value(self, value):
-        if value in self.data["scenes"]:
+        if value in self.data["scenes"] and value != self.data["selected_scene"]:
             self.data["selected_scene"] = value
             core.save_profile(self.data)
+            self._refresh_all()
+            self._animate_deck("fade")
+        elif value in self.data["scenes"]:
             self._refresh_all()
 
     def set_brightness(self, n):
@@ -2073,9 +2213,12 @@ class MiraBoxApp:
     # properties actions
     # ------------------------------------------------------------------
     def _select_key(self, i):
+        changed = (i != self.selected_key)
         self.selected_key = i
         self._refresh_keys()
         self._refresh_properties()
+        if changed and getattr(self, "props_card", None) is not None:
+            self._pulse_widget_class(self.props_card, "inspector-fade", duration_ms=190)
         self._set_status(f"Tecla {i} seleccionada")
 
     def _property_changed(self):
@@ -2297,9 +2440,13 @@ class MiraBoxApp:
 
     def _goto_page(self, n):
         scene = self.scene
-        scene["page"] = max(0, min(n, len(scene["pages"]) - 1))
+        prev = scene["page"]
+        target = max(0, min(n, len(scene["pages"]) - 1))
+        scene["page"] = target
         core.save_profile(self.data)
         self._refresh_all()
+        if target != prev:
+            self._animate_deck("next" if target > prev else "prev")
 
     def _change_page(self, delta):
         num_pages = len(self.scene["pages"])
@@ -3198,6 +3345,12 @@ class MiraBoxApp:
     # close / shutdown
     # ------------------------------------------------------------------
     def _on_close(self, *_args):
+        for tid in list(self._pulse_timers.values()):
+            try:
+                GLib.source_remove(tid)
+            except Exception:
+                pass
+        self._pulse_timers.clear()
         if self._splash is not None:
             self._splash.finish()
         self._close_device(restore_boot=True)
