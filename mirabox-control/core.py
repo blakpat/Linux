@@ -16,19 +16,32 @@ if VENDOR.exists():
     import sys
     sys.path.insert(0, str(VENDOR))
 
+import hashlib
+import hmac
 import json
 import logging
 import os
+import re
 import shlex
 import shutil
 import subprocess
+import tempfile
 import time
+import urllib.error
+import urllib.request
 import webbrowser
 from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "MiraBox Control"
+APP_ROOT = Path(__file__).resolve().parent
+APP_VERSION_FALLBACK = "0.5.1"
+GITHUB_REPO = "blakpat/Linux"
+RELEASE_TAG_PREFIX = "mirabox-control-v"
+RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
+RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=20"
+DOWNLOAD_URL_PREFIX = f"https://github.com/{GITHUB_REPO}/releases/download/"
 CONFIG_DIR = Path.home() / ".config" / "mirabox-control"
 LOG_FILE = CONFIG_DIR / "app.log"
 CONFIG_DIR.mkdir(parents=True, exist_ok=True)
@@ -152,7 +165,7 @@ def blank_scene(name="Default"):
 
 
 def defaults():
-    return {"selected_scene": "Default", "scenes": {"Default": blank_scene()}, "settings": {"brightness": 80, "show_titles": True, "title_position": "Bottom", "font_size": 11, "start_on_login": False, "start_minimized": False}}
+    return {"selected_scene": "Default", "scenes": {"Default": blank_scene()}, "settings": {"brightness": 80, "show_titles": True, "title_position": "Bottom", "font_size": 11, "start_on_login": False, "start_minimized": False, "auto_check_updates": True}}
 
 
 def normalize(data):
@@ -516,3 +529,204 @@ def _audio_action(operation, target, amount):
 def change_brightness(current, delta):
     """Pure clamped calc (0..100). UI owns the settings write + device call."""
     return max(0, min(100, int(current) + int(delta)))
+
+
+# ---- Updates (GitHub Releases for .deb, fast-forward git pull for source) ----
+
+
+def get_app_version():
+    """Return the installed/source app version string (e.g. '0.5.1')."""
+    version_file = APP_ROOT / "VERSION"
+    if version_file.is_file():
+        text = version_file.read_text(encoding="utf-8").strip()
+        if text:
+            return text
+    pyproject = APP_ROOT / "pyproject.toml"
+    if pyproject.is_file():
+        match = re.search(r'^\s*version\s*=\s*"([^"]+)"', pyproject.read_text(encoding="utf-8"), re.M)
+        if match:
+            return match.group(1).strip()
+    return APP_VERSION_FALLBACK
+
+
+def parse_version(text):
+    """Parse '0.5.1' or 'mirabox-control-v0.5.1' into a comparable tuple of ints."""
+    raw = str(text or "").strip()
+    if raw.startswith(RELEASE_TAG_PREFIX):
+        raw = raw[len(RELEASE_TAG_PREFIX):]
+    raw = raw.lstrip("vV")
+    parts = [int(p) for p in re.findall(r"\d+", raw)[:4]]
+    return tuple(parts) if parts else (0,)
+
+
+def _git_repo_root():
+    for candidate in (APP_ROOT, APP_ROOT.parent):
+        if (candidate / ".git").exists():
+            return candidate
+    return None
+
+
+def is_git_checkout():
+    """True when running directly from a git clone rather than /opt/mirabox-control."""
+    return _git_repo_root() is not None and shutil.which("git") is not None
+
+
+def _http_get_bytes(url, timeout=15):
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": f"mirabox-control/{get_app_version()}",
+            "Accept": "application/vnd.github+json",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def check_for_updates(current_version=None):
+    """Check for a newer release (deb mode) or upstream commits (git checkout).
+
+    Returns a dict describing the available update, or None when up-to-date.
+    Raises RuntimeError on network/git errors when the caller wants to report them.
+    """
+    current = current_version or get_app_version()
+    repo = _git_repo_root()
+    if repo is not None and shutil.which("git"):
+        subprocess.run(
+            ["git", "-C", str(repo), "fetch", "--quiet"],
+            check=True,
+            timeout=15,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        proc = subprocess.run(
+            ["git", "-C", str(repo), "rev-list", "--count", "HEAD..@{u}"],
+            check=True,
+            timeout=10,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+        )
+        behind = int((proc.stdout or "0").strip() or 0)
+        if behind > 0:
+            return {
+                "mode": "git",
+                "commits": behind,
+                "current": current,
+                "latest": f"+{behind} commit{'s' if behind != 1 else ''}",
+                "url": f"https://github.com/{GITHUB_REPO}",
+            }
+        return None
+
+    releases = json.loads(_http_get_bytes(RELEASES_API_URL, timeout=12).decode("utf-8"))
+    if not isinstance(releases, list):
+        raise RuntimeError("Respuesta inesperada de GitHub Releases.")
+    best = None
+    best_tuple = parse_version(current)
+    for rel in releases:
+        if not isinstance(rel, dict) or rel.get("draft") or rel.get("prerelease"):
+            continue
+        tag = str(rel.get("tag_name") or "")
+        if not tag.startswith(RELEASE_TAG_PREFIX):
+            continue
+        ver_str = tag[len(RELEASE_TAG_PREFIX):]
+        ver_tuple = parse_version(ver_str)
+        if ver_tuple <= best_tuple:
+            continue
+        assets = rel.get("assets") or []
+        expected_deb = f"mirabox-control_{ver_str}_amd64.deb"
+        deb_asset = next((a for a in assets if a.get("name") == expected_deb), None)
+        sums_asset = next((a for a in assets if a.get("name") == "SHA256SUMS.txt"), None)
+        if not deb_asset or not sums_asset:
+            continue
+        best_tuple = ver_tuple
+        best = {
+            "mode": "deb",
+            "version": ver_str,
+            "tag": tag,
+            "current": current,
+            "latest": f"v{ver_str}",
+            "url": str(rel.get("html_url") or RELEASES_URL),
+            "deb_name": expected_deb,
+            "deb_url": str(deb_asset.get("browser_download_url") or ""),
+            "sums_url": str(sums_asset.get("browser_download_url") or ""),
+        }
+    return best
+
+
+def verify_sha256(file_path, sums_text, asset_name):
+    """Verify file SHA-256 against SHA256SUMS.txt. Raises ValueError on mismatch."""
+    expected = None
+    for line in sums_text.splitlines():
+        parts = line.strip().split()
+        if len(parts) >= 2 and Path(parts[-1].lstrip("*")).name == asset_name:
+            expected = parts[0].lower()
+            break
+    if not expected or not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise ValueError(f"SHA256SUMS.txt no contiene una firma válida para {asset_name}.")
+    digest = hashlib.sha256()
+    with open(file_path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    actual = digest.hexdigest().lower()
+    if not hmac.compare_digest(actual, expected):
+        raise ValueError("La verificación SHA-256 falló. Se canceló la instalación por seguridad.")
+    return True
+
+
+def install_update(update_info, progress_cb=None):
+    """Install a verified .deb release (via pkexec apt-get) or fast-forward git repo."""
+    if update_info.get("mode") == "git":
+        repo = _git_repo_root()
+        if repo is None:
+            raise RuntimeError("No se encontró el repositorio Git.")
+        if progress_cb:
+            progress_cb("Ejecutando git pull --ff-only…")
+        proc = subprocess.run(
+            ["git", "-C", str(repo), "pull", "--ff-only"],
+            timeout=60,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip()
+            raise RuntimeError(f"No se pudo actualizar con git pull: {err or 'error desconocido'}")
+        return True
+
+    deb_url = update_info.get("deb_url", "")
+    sums_url = update_info.get("sums_url", "")
+    deb_name = update_info.get("deb_name", "")
+    if not deb_url.startswith(DOWNLOAD_URL_PREFIX) or not sums_url.startswith(DOWNLOAD_URL_PREFIX):
+        raise ValueError("URL de descarga no permitida.")
+    pkexec = shutil.which("pkexec")
+    apt_get = shutil.which("apt-get")
+    if not pkexec or not apt_get:
+        raise RuntimeError("No se encontró pkexec/apt-get. Descarga e instala el .deb desde GitHub Releases.")
+
+    with tempfile.TemporaryDirectory(prefix="mirabox-update-") as tmp:
+        tmp_dir = Path(tmp)
+        deb_path = tmp_dir / deb_name
+        if progress_cb:
+            progress_cb(f"Descargando {deb_name}…")
+        sums_text = _http_get_bytes(sums_url, timeout=20).decode("utf-8")
+        deb_bytes = _http_get_bytes(deb_url, timeout=120)
+        deb_path.write_bytes(deb_bytes)
+        if progress_cb:
+            progress_cb("Verificando firma SHA-256…")
+        verify_sha256(deb_path, sums_text, deb_name)
+        if progress_cb:
+            progress_cb("Esperando confirmación para instalar…")
+        proc = subprocess.run(
+            [pkexec, apt_get, "install", "-y", str(deb_path)],
+            timeout=300,
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            if proc.returncode in (126, 127):
+                raise RuntimeError("Instalación cancelada por el usuario.")
+            err = (proc.stderr or proc.stdout or "").strip()
+            raise RuntimeError(f"No se pudo instalar la actualización: {err or f'código {proc.returncode}'}")
+    return True

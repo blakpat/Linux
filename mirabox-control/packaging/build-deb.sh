@@ -26,6 +26,8 @@ mkdir -p "$APP/vendor" "$BUILD/usr/bin" "$BUILD/usr/share/applications" "$BUILD/
 cp "$ROOT/app.py" "$APP/app.py"
 cp "$ROOT/ui.py" "$APP/ui.py"
 cp "$ROOT/core.py" "$APP/core.py"
+VERSION=$("$ROOT/.venv/bin/python" -c "import pathlib, tomllib; print(tomllib.loads(pathlib.Path('$ROOT/pyproject.toml').read_text(encoding='utf-8'))['project']['version'])")
+printf '%s\n' "$VERSION" > "$APP/VERSION"
 cp -a "$SITE/PIL" "$SITE/pillow.libs" "$SITE/pillow-"*.dist-info "$SITE/pyudev" "$SITE/pyudev-"*.dist-info "$SITE/StreamDock" "$SITE/streamdock-"*.dist-info "$APP/vendor/"
 cp -a "$ROOT/assets" "$APP/assets"
 cp "$ROOT/99-mirabox.rules" "$BUILD/lib/udev/rules.d/99-mirabox.rules"
@@ -34,9 +36,9 @@ install -m 644 "$ROOT/packaging/mirabox-control.desktop" "$BUILD/usr/share/appli
 mkdir -p "$BUILD/usr/share/icons/hicolor/scalable/apps"
 install -m 644 "$ROOT/assets/mirabox-control.svg" "$BUILD/usr/share/icons/hicolor/scalable/apps/mirabox-control.svg"
 
-cat > "$BUILD/DEBIAN/control" <<'CONTROL'
+cat > "$BUILD/DEBIAN/control" <<CONTROL
 Package: mirabox-control
-Version: 0.5.1
+Version: $VERSION
 Section: utils
 Priority: optional
 Architecture: amd64
@@ -60,5 +62,5 @@ exit 0
 POSTINST
 chmod 755 "$BUILD/DEBIAN/postinst"
 
-dpkg-deb --root-owner-group --build "$BUILD" "$ROOT/build/mirabox-control_0.5.1_amd64.deb"
-echo "Paquete creado: $ROOT/build/mirabox-control_0.5.1_amd64.deb"
+dpkg-deb --root-owner-group --build "$BUILD" "$ROOT/build/mirabox-control_${VERSION}_amd64.deb"
+echo "Paquete creado: $ROOT/build/mirabox-control_${VERSION}_amd64.deb"

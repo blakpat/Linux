@@ -135,6 +135,8 @@ toolbarbutton:hover { background-color: #272a2e; color: #e4e6e8; }
 .win-btn:hover { background-color: #272a2e; color: #e4e6e8; }
 .win-btn.close:hover { background-color: #e01b24; color: #ffffff; }
 .win-sep { background-color: #34383d; min-width: 1px; min-height: 22px; }
+.update-banner { background-color: #1c2f40; border-bottom: 1px solid #31506a; padding: 6px 16px; }
+.update-text { color: #cfe4ff; font-size: 12px; font-weight: 600; }
 """
 
 PLAIN_FONT = "Cantarell, Inter, 'Segoe UI', sans-serif"
@@ -204,6 +206,12 @@ class MiraBoxApp:
         self._preset_desc_widget = None
         self._preset_req_widget = None
         self._status_text = "Listo"
+        self._pending_update = None
+        self._update_busy = False
+        self._update_banner = None
+        self._update_label = None
+        self._update_action_btn = None
+        self._update_notes_btn = None
 
     # ------------------------------------------------------------------
     # application lifecycle
@@ -221,7 +229,9 @@ class MiraBoxApp:
         GLib.timeout_add(120, self._drain_events)
         GLib.timeout_add(300, self._maybe_minimize)
         GLib.timeout_add(500, self._start_connect)
+        GLib.timeout_add(3000, self._maybe_check_updates)
         GLib.timeout_add(5000, self._check_app_scene)
+        GLib.timeout_add_seconds(6 * 3600, self._periodic_update_check)
 
     def _maybe_minimize(self):
         if self.win is not None and self.data["settings"].get("start_minimized"):
@@ -244,8 +254,8 @@ class MiraBoxApp:
     # ------------------------------------------------------------------
     def _build_window(self):
         win = Adw.Window(application=self.app, title="StreamDock")
-        win.set_default_size(1420, 900)
-        win.set_size_request(1040, 700)
+        win.set_default_size(1360, 820)
+        win.set_size_request(980, 620)
         win.set_title("StreamDock")
         self.win = win
 
@@ -254,16 +264,40 @@ class MiraBoxApp:
         root.set_vexpand(True)
         win.set_content(root)
 
-        root.append(self._build_toolbar())
+        handle = Gtk.WindowHandle()
+        handle.set_child(self._build_toolbar())
+        root.append(handle)
+        root.append(self._build_update_banner())
         root.append(self._build_body())
-
-        # keep everything else out of the way; spacer pushes status bar to bottom
-        spacer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        spacer.set_vexpand(True)
-        root.append(spacer)
         root.append(self._build_status_bar())
 
         win.connect("close-request", self._on_close)
+
+    def _build_update_banner(self):
+        banner = _box(horizontal=True, spacing=10)
+        banner.add_css_class("update-banner")
+        banner.set_visible(False)
+
+        self._update_label = _label("", cls="update-text")
+        self._update_label.set_halign(Gtk.Align.START)
+        self._update_label.set_hexpand(True)
+        self._update_label.set_valign(Gtk.Align.CENTER)
+        banner.append(self._update_label)
+
+        self._update_notes_btn = _button("Ver cambios", self._open_update_url, cls="ghost-btn")
+        banner.append(self._update_notes_btn)
+
+        self._update_action_btn = _button("Actualizar", self._apply_pending_update, cls="primary")
+        banner.append(self._update_action_btn)
+
+        dismiss_btn = Gtk.Button(icon_name="window-close-symbolic")
+        dismiss_btn.set_tooltip_text("Ocultar")
+        dismiss_btn.add_css_class("win-btn")
+        dismiss_btn.connect("clicked", lambda _b: self._update_banner.set_visible(False))
+        banner.append(dismiss_btn)
+
+        self._update_banner = banner
+        return banner
 
     def _build_toolbar(self):
         bar = _box(horizontal=True, spacing=14)
@@ -430,7 +464,12 @@ class MiraBoxApp:
         self.scene_list.set_hexpand(True)
         self.scene_list.set_vexpand(True)
         self.scene_list.connect("selected-rows-changed", self._on_scene_rows_changed)
-        panel.append(self.scene_list)
+        scene_scroll = Gtk.ScrolledWindow()
+        scene_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scene_scroll.set_vexpand(True)
+        scene_scroll.set_hexpand(True)
+        scene_scroll.set_child(self.scene_list)
+        panel.append(scene_scroll)
 
         controls = _box(horizontal=True, spacing=4)
         controls.set_margin_bottom(10)
@@ -553,10 +592,9 @@ class MiraBoxApp:
         inner.set_margin_top(16)
         inner.set_margin_bottom(16)
         inner.set_vexpand(True)
-        inner.set_hexpand(True)
+        inner.set_hexpand(False)
         inner.set_halign(Gtk.Align.CENTER)
         inner.set_valign(Gtk.Align.CENTER)
-        inner.set_hexpand(False)
 
         self.tile_grid = Gtk.Grid()
         self.tile_grid.set_column_spacing(7)
@@ -723,7 +761,12 @@ class MiraBoxApp:
         self.library_list.set_hexpand(True)
         self.library_list.set_vexpand(True)
         self.library_list.connect("row-activated", lambda *_a: self._assign_selected_row())
-        panel.append(self.library_list)
+        lib_scroll = Gtk.ScrolledWindow()
+        lib_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        lib_scroll.set_vexpand(True)
+        lib_scroll.set_hexpand(True)
+        lib_scroll.set_child(self.library_list)
+        panel.append(lib_scroll)
 
         caption = _label("Haz doble clic en una función\npara asignarla a la tecla seleccionada.", cls="help-caption")
         caption.set_xalign(0.0)
@@ -1038,9 +1081,130 @@ class MiraBoxApp:
                 elif kind == "status":
                     self._set_pill("offline")
                     self._set_status(payload)
+                elif kind == "update_available":
+                    self._show_update_banner(payload)
+                elif kind == "update_manual_none":
+                    self._set_status(f"MiraBox Control v{core.get_app_version()} está al día")
+                    self._show_info("Sin actualizaciones", f"Ya tienes la última versión (v{core.get_app_version()}).")
+                elif kind == "update_progress":
+                    self._set_status(payload)
+                    if self._update_label is not None:
+                        self._update_label.set_text(payload)
+                elif kind == "update_installed":
+                    self._update_busy = False
+                    if self._update_action_btn is not None:
+                        self._update_action_btn.set_sensitive(True)
+                    if self._update_banner is not None:
+                        self._update_banner.set_visible(False)
+                    self._set_status("Actualización instalada · reinicia para aplicar")
+                    self._confirm(
+                        "Actualización instalada",
+                        "La nueva versión se ha instalado correctamente. ¿Quieres reiniciar MiraBox Control ahora?",
+                        self._relaunch_app,
+                    )
+                elif kind == "update_error":
+                    self._update_busy = False
+                    if self._update_action_btn is not None:
+                        self._update_action_btn.set_sensitive(True)
+                    self._set_status(payload)
+                    if self._pending_update is not None and self._update_label is not None:
+                        self._show_update_banner(self._pending_update)
+                    self._show_info("Actualización", payload)
         except queue.Empty:
             pass
         return True
+
+    # ------------------------------------------------------------------
+    # auto-updater
+    # ------------------------------------------------------------------
+    def _maybe_check_updates(self):
+        if self.data["settings"].get("auto_check_updates", True):
+            self._start_update_check(manual=False)
+        return False
+
+    def _periodic_update_check(self):
+        if not self._running:
+            return False
+        if self.data["settings"].get("auto_check_updates", True):
+            self._start_update_check(manual=False)
+        return True
+
+    def _start_update_check(self, manual=False):
+        if self._update_busy:
+            return
+        if manual:
+            self._set_status("Buscando actualizaciones…")
+
+        def worker():
+            try:
+                info = core.check_for_updates()
+            except Exception as exc:
+                if manual:
+                    self.events.put(("update_error", f"No se pudo comprobar si hay actualizaciones: {exc}"))
+                return
+            if info is not None:
+                self.events.put(("update_available", info))
+            elif manual:
+                self.events.put(("update_manual_none", None))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_update_banner(self, info):
+        self._pending_update = info
+        if self._update_banner is None:
+            return
+        if info.get("mode") == "git":
+            self._update_label.set_text(
+                f"Hay {info['latest']} nuevos en el repositorio Git."
+            )
+            self._update_action_btn.set_label("Actualizar (git pull)")
+        else:
+            self._update_label.set_text(
+                f"Nueva versión disponible: {info['latest']} (tienes v{info['current']})."
+            )
+            self._update_action_btn.set_label("Actualizar")
+        self._update_action_btn.set_sensitive(not self._update_busy)
+        self._update_banner.set_visible(True)
+
+    def _open_update_url(self):
+        url = (self._pending_update or {}).get("url") or core.RELEASES_URL
+        webbrowser.open(url)
+
+    def _apply_pending_update(self):
+        info = self._pending_update
+        if not info or self._update_busy:
+            return
+        self._update_busy = True
+        if self._update_action_btn is not None:
+            self._update_action_btn.set_sensitive(False)
+
+        def worker():
+            try:
+                core.install_update(
+                    info,
+                    progress_cb=lambda msg: self.events.put(("update_progress", msg)),
+                )
+                self.events.put(("update_installed", info))
+            except Exception as exc:
+                self.events.put(("update_error", str(exc)))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _relaunch_app(self):
+        self._close_device()
+        if core.is_git_checkout():
+            cmd = [sys.executable, str(core.APP_ROOT / "app.py")]
+        else:
+            cmd = [shutil.which("mirabox-control") or sys.executable]
+            if cmd[0] == sys.executable:
+                cmd.append(str(core.APP_ROOT / "app.py"))
+        try:
+            subprocess.Popen(cmd, start_new_session=True)
+        except Exception as exc:
+            self._show_info("No se pudo reiniciar", f"Cierra y vuelve a abrir MiraBox Control ({exc}).")
+            return
+        if self.app is not None:
+            self.app.quit()
 
     # ------------------------------------------------------------------
     # physical key actions
@@ -1521,6 +1685,21 @@ class MiraBoxApp:
         font_spin.set_size_request(110, -1)
         shell.append(font_spin)
 
+        # === ACTUALIZACIONES ===
+        shell.append(_heading_caps("ACTUALIZACIONES"))
+        mode_label = "código fuente (Git)" if core.is_git_checkout() else "paquete .deb (GitHub Releases)"
+        ver_line = _label(f"Versión actual: v{core.get_app_version()} · {mode_label}", cls="settings-note")
+        ver_line.set_xalign(0.0)
+        shell.append(ver_line)
+        auto_updates = Gtk.CheckButton(active=bool(settings.get("auto_check_updates", True)))
+        auto_updates.set_label("Buscar actualizaciones automáticamente")
+        auto_updates.add_css_class("settings-check")
+        shell.append(auto_updates)
+        upd_row = _box(horizontal=True, spacing=6)
+        upd_row.append(_button("Buscar actualizaciones ahora", lambda: self._start_update_check(manual=True), cls="tonal"))
+        upd_row.append(_button("Ver releases", lambda: webbrowser.open(core.RELEASES_URL), cls="ghost-btn"))
+        shell.append(upd_row)
+
         # === SAVE ===
         spacer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         spacer.set_vexpand(True)
@@ -1531,6 +1710,7 @@ class MiraBoxApp:
             show_titles.get_active(),
             pos_dropdown.get_selected_item().get_string() if pos_dropdown.get_selected() >= 0 else "Bottom",
             int(font_spin.get_value()),
+            auto_updates.get_active(),
             win,
         ), cls="primary")
         save_button.set_halign(Gtk.Align.END)
@@ -1543,12 +1723,13 @@ class MiraBoxApp:
         win.set_child(scrolled)
         win.show()
 
-    def _save_settings(self, start_on_login, start_minimized, show_titles, title_position, font_size, win):
+    def _save_settings(self, start_on_login, start_minimized, show_titles, title_position, font_size, auto_check_updates, win):
         self.data["settings"]["start_on_login"] = start_on_login
         self.data["settings"]["start_minimized"] = start_minimized
         self.data["settings"]["show_titles"] = show_titles
         self.data["settings"]["title_position"] = title_position
         self.data["settings"]["font_size"] = max(8, min(18, font_size))
+        self.data["settings"]["auto_check_updates"] = auto_check_updates
         self._set_autostart(start_on_login)
         core.save_profile(self.data)
         self._refresh_keys()
