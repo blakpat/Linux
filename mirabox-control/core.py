@@ -38,9 +38,11 @@ from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFont
 
+import widgets
+
 APP_NAME = "MiraBox Control"
 APP_ROOT = Path(__file__).resolve().parent
-APP_VERSION_FALLBACK = "0.6.20"
+APP_VERSION_FALLBACK = "0.6.21"
 GITHUB_REPO = "blakpat/Linux"
 RELEASE_TAG_PREFIX = "mirabox-control-v"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
@@ -54,59 +56,14 @@ logging.basicConfig(filename=LOG_FILE, level=logging.INFO, format="%(asctime)s %
 PROFILE = CONFIG_DIR / "profile.json"
 ASSET_DIR = Path(__file__).resolve().parent / "assets" / "icons"
 KEYS = 15
-SIDE_SLOTS = 3
 # HSV293S exposes 3 display-only secondary LCD slots on its vertical side bar
 # via image keys 16, 17, 18 (top -> middle -> bottom; 80x80 JPEG on 293S).
-SIDE_SLOT_TO_DEVICE_KEY = (16, 17, 18)
-SIDE_WIDGET_TYPES = [
-    ("clock", "Reloj"),
-    ("date", "Fecha"),
-    ("cpu", "CPU"),
-    ("ram", "RAM"),
-    ("temp", "Temperatura"),
-    ("disk", "Disco"),
-    ("battery", "Batería"),
-    ("scene", "Escena activa"),
-    ("image", "Imagen"),
-    ("none", "Vacío (negro)"),
-]
-SIDE_WIDGET_COLORS = [
-    "#54a9e8",
-    "#57e389",
-    "#c061cb",
-    "#f5c211",
-    "#f66151",
-    "#2ec27e",
-    "#e4e6e8",
-]
-
-
-def default_side_widgets():
-    return {
-        "1": {"type": "clock", "label": "", "color": "#54a9e8", "image": ""},
-        "2": {"type": "cpu", "label": "", "color": "#57e389", "image": ""},
-        "3": {"type": "ram", "label": "", "color": "#c061cb", "image": ""},
-    }
-
-
-def normalize_side_widgets(raw):
-    defaults_map = default_side_widgets()
-    out = {}
-    src = raw if isinstance(raw, dict) else {}
-    for idx in range(1, SIDE_SLOTS + 1):
-        k = str(idx)
-        base = dict(defaults_map[k])
-        entry = src.get(k)
-        if isinstance(entry, dict):
-            wtype = str(entry.get("type") or base["type"]).strip().lower()
-            valid = {t for t, _l in SIDE_WIDGET_TYPES}
-            base["type"] = wtype if wtype in valid else "none"
-            base["label"] = str(entry.get("label") or "").strip()[:14]
-            col = str(entry.get("color") or base["color"]).strip()
-            base["color"] = col if re.fullmatch(r"#[0-9a-fA-F]{6}", col) else defaults_map[k]["color"]
-            base["image"] = str(entry.get("image") or "").strip()
-        out[k] = base
-    return out
+SIDE_SLOTS = widgets.SIDE_SLOTS
+SIDE_SLOT_TO_DEVICE_KEY = widgets.SIDE_SLOT_TO_DEVICE_KEY
+SIDE_WIDGET_TYPES = widgets.SIDE_WIDGET_TYPES
+SIDE_WIDGET_COLORS = widgets.SIDE_WIDGET_COLORS
+default_side_widgets = widgets.default_side_widgets
+normalize_side_widgets = widgets.normalize_side_widgets
 # HSV293S wire IDs run down columns from right to left, while the app and
 # preset profiles use the natural visual order (left-to-right, top-to-bottom).
 VISUAL_TO_DEVICE_KEY = (13, 10, 7, 4, 1, 14, 11, 8, 5, 2, 15, 12, 9, 6, 3)
@@ -895,160 +852,38 @@ def _hex_rgb(color_str, fallback=(0x54, 0xA9, 0xE8)):
     return fallback
 
 
-def _side_widget_signature(widget_cfg, metrics, scene_name="", page_num=1):
+def _side_widget_signature(widget_cfg, metrics=None, scene_name="", page_num=1, blink_phase=False, alert_eval=None, *, snapshot=None, slot_key=""):
     """Return a hashable state tuple so unchanged widgets don't trigger USB writes."""
-    wtype = widget_cfg.get("type", "none")
-    lbl = widget_cfg.get("label", "")
-    col = widget_cfg.get("color", "#54a9e8")
-    now = time.localtime()
-    if wtype == "clock":
-        return (wtype, lbl, col, now.tm_hour, now.tm_min)
-    if wtype == "date":
-        return (wtype, lbl, col, now.tm_year, now.tm_mon, now.tm_mday)
-    if wtype == "cpu":
-        return (wtype, lbl, col, metrics.get("cpu", 0))
-    if wtype == "ram":
-        return (wtype, lbl, col, metrics.get("ram", 0))
-    if wtype == "temp":
-        return (wtype, lbl, col, metrics.get("temp"))
-    if wtype == "disk":
-        return (wtype, lbl, col, metrics.get("disk", 0))
-    if wtype == "battery":
-        return (wtype, lbl, col, metrics.get("battery"), metrics.get("charging"))
-    if wtype == "scene":
-        return (wtype, lbl, col, str(scene_name or ""), int(page_num))
-    if wtype == "image":
-        ip = widget_cfg.get("image", "")
-        mt = Path(ip).stat().st_mtime if ip and Path(ip).is_file() else 0
-        return (wtype, lbl, col, ip, mt)
-    return ("none",)
+    return widgets.side_widget_signature(
+        widget_cfg,
+        snapshot=snapshot,
+        scene_name=scene_name,
+        page_num=page_num,
+        blink_phase=blink_phase,
+        alert_eval=alert_eval,
+        slot_key=slot_key,
+        metrics=metrics,
+    )
 
 
-def render_side_widget(slot, widget_cfg, metrics=None, scene_name="", page_num=1, size=80):
+def render_side_widget(slot, widget_cfg, metrics=None, scene_name="", page_num=1, size=80, blink_phase=False, alert_eval=None, *, snapshot=None, out_path=None):
     """Render one vertical side-bar widget tile to CONFIG_DIR/side-<slot>.jpg."""
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    out = CONFIG_DIR / f"side-{slot}.jpg"
-    wtype = widget_cfg.get("type", "none")
-    if wtype == "none":
-        Image.new("RGB", (size, size), (0, 0, 0)).save(out, quality=92)
-        return out
-
-    S = _SS
-    W = H = size * S
-    accent = _hex_rgb(widget_cfg.get("color", "#54a9e8"))
-    custom_label = str(widget_cfg.get("label") or "").strip().upper()
-    metrics = metrics or {}
-
-    if wtype == "image":
-        img_path = Path(str(widget_cfg.get("image") or "").strip())
-        if img_path.is_file():
-            try:
-                raw = Image.open(img_path).convert("RGBA")
-                full = _fit_cover(raw, W, H)
-                if custom_label:
-                    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-                    od = ImageDraw.Draw(ov)
-                    od.rectangle((0, H - 19 * S, W, H), fill=(8, 10, 14, 185))
-                    full = Image.alpha_composite(full, ov)
-                    dd = ImageDraw.Draw(full)
-                    lf = font(8 * S, True)
-                    bb = dd.textbbox((0, 0), custom_label[:12], font=lf)
-                    dd.text(((W - (bb[2] - bb[0])) / 2, H - 15 * S), custom_label[:12], font=lf, fill="#f2f4f8")
-                mask = Image.new("L", (W, H), 0)
-                ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), radius=12 * S, fill=255)
-                full.putalpha(mask)
-                canvas = Image.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, 255)), full)
-                canvas.convert("RGB").resize((size, size), Image.Resampling.BOX).save(out, quality=92)
-                return out
-            except Exception:
-                pass
-        Image.new("RGB", (size, size), (0, 0, 0)).save(out, quality=92)
-        return out
-
-    # Subtle vertical tinted card matching the dark HSV293S hardware bezel
-    image = Image.new("RGB", (W, H), "#0b0d11")
-    draw = ImageDraw.Draw(image)
-    top_rgb = (round(14 + accent[0] * 0.14), round(17 + accent[1] * 0.14), round(22 + accent[2] * 0.14))
-    bot_rgb = (10, 12, 16)
-    for y in range(H):
-        t = y / max(1, H - 1)
-        c = tuple(round(top_rgb[idx] * (1 - t) + bot_rgb[idx] * t) for idx in range(3))
-        draw.line((0, y, W, y), fill=c)
-    border = (round(accent[0] * 0.55), round(accent[1] * 0.55), round(accent[2] * 0.55))
-    draw.rounded_rectangle((2 * S, 2 * S, W - 3 * S, H - 3 * S), radius=12 * S, outline=border, width=S)
-
-    now = time.localtime()
-    kicker = custom_label
-    big = "—"
-    sub = ""
-    pct = None
-
-    if wtype == "clock":
-        kicker = kicker or "HORA"
-        big = time.strftime("%H:%M", now)
-        sub = time.strftime("%d/%m", now)
-    elif wtype == "date":
-        days = ("LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB", "DOM")
-        months = ("ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC")
-        kicker = kicker or days[now.tm_wday]
-        big = f"{now.tm_mday:02d}"
-        sub = months[now.tm_mon - 1]
-    elif wtype == "cpu":
-        pct = int(metrics.get("cpu", 0))
-        kicker = kicker or "CPU"
-        big = f"{pct}%"
-    elif wtype == "ram":
-        pct = int(metrics.get("ram", 0))
-        kicker = kicker or "RAM"
-        big = f"{pct}%"
-    elif wtype == "temp":
-        tv = metrics.get("temp")
-        kicker = kicker or "TEMP"
-        big = f"{tv}°" if tv is not None else "N/A"
-        pct = max(0, min(100, int(round((tv - 25) * 100 / 70)))) if tv is not None else None
-    elif wtype == "disk":
-        pct = int(metrics.get("disk", 0))
-        kicker = kicker or "DISK"
-        big = f"{pct}%"
-    elif wtype == "battery":
-        bv = metrics.get("battery")
-        kicker = kicker or ("BAT +" if metrics.get("charging") else "BAT")
-        big = f"{bv}%" if bv is not None else "AC"
-        pct = bv
-    elif wtype == "scene":
-        kicker = kicker or f"P{page_num}"
-        big = (str(scene_name or "—").strip()[:8] or "—")
-
-    # Kicker at top
-    kf = font(9 * S, True)
-    kb = draw.textbbox((0, 0), kicker[:10], font=kf)
-    draw.text(((W - (kb[2] - kb[0])) / 2, 11 * S), kicker[:10], font=kf, fill=accent)
-
-    # Big primary value in center
-    big_size = 20 if len(big) <= 4 else (17 if len(big) == 5 else 13)
-    bf = font(big_size * S, True)
-    bb = draw.textbbox((0, 0), big, font=bf)
-    by = 28 * S if (pct is not None or sub) else (H - (bb[3] - bb[1])) / 2 + 4 * S
-    draw.text(((W - (bb[2] - bb[0])) / 2, by), big, font=bf, fill="#f4f6fa")
-
-    # Mini progress bar or subtitle at bottom
-    if pct is not None:
-        bx0, bx1, by0, by1 = 12 * S, W - 12 * S, H - 18 * S, H - 11 * S
-        draw.rounded_rectangle((bx0, by0, bx1, by1), radius=3 * S, fill="#222730")
-        fw = max(4 * S, int((bx1 - bx0) * (max(0, min(100, pct)) / 100.0)))
-        draw.rounded_rectangle((bx0, by0, bx0 + fw, by1), radius=3 * S, fill=accent)
-    elif sub:
-        sf = font(9 * S, True)
-        sb = draw.textbbox((0, 0), sub[:10], font=sf)
-        draw.text(((W - (sb[2] - sb[0])) / 2, H - 20 * S), sub[:10], font=sf, fill="#9ba3b0")
-
-    art = image.convert("RGBA")
-    mask = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), radius=12 * S, fill=255)
-    art.putalpha(mask)
-    canvas = Image.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, 255)), art)
-    canvas.convert("RGB").resize((size, size), Image.Resampling.BOX).save(out, quality=92)
-    return out
+    return widgets.render_side_widget(
+        slot,
+        widget_cfg,
+        snapshot=snapshot,
+        scene_name=scene_name,
+        page_num=page_num,
+        size=size,
+        blink_phase=blink_phase,
+        alert_eval=alert_eval,
+        out_path=out_path,
+        config_dir=CONFIG_DIR,
+        font_fn=font,
+        fit_cover_fn=_fit_cover,
+        ss=_SS,
+        metrics=metrics,
+    )
 
 
 def upload_side_widget(device, slot, path):

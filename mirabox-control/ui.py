@@ -32,6 +32,7 @@ try:
     import core
     import i18n
     import tray
+    import widgets
     from i18n import tr
 except Exception as exc:
     raise ImportError(f"No se pudo importar core.py: {exc}") from exc
@@ -770,6 +771,13 @@ class MiraBoxApp:
         self.side_images = {}
         self._side_sigs = {}
         self._side_timer_id = None
+        self._widget_collector = widgets.WidgetCollector()
+        self._alert_tracker = widgets.AlertTracker()
+        self._blink_phase = False
+        self._side_poll_started = False
+        self._side_poll_event = threading.Event()
+        self._side_poll_force_weather = False
+        self._side_poll_lock = threading.Lock()
         self._scene_rows = []
         self._scene_row_names = []
         self.visible_functions = []
@@ -833,7 +841,11 @@ class MiraBoxApp:
         if self._idle_sleep_id is None:
             self._idle_sleep_id = GLib.timeout_add_seconds(1, self._check_idle_sleep)
         if self._side_timer_id is None:
-            self._side_timer_id = GLib.timeout_add_seconds(2, self._tick_side_widgets)
+            self._side_timer_id = GLib.timeout_add_seconds(1, self._tick_side_widgets)
+        if not self._side_poll_started:
+            self._side_poll_started = True
+            threading.Thread(target=self._side_poll_loop, daemon=True).start()
+        self._side_poll_event.set()
         if not self._action_worker_started:
             self._action_worker_started = True
             threading.Thread(target=self._action_worker, daemon=True).start()
@@ -914,6 +926,7 @@ class MiraBoxApp:
             except Exception:
                 pass
             self._side_timer_id = None
+        self._side_poll_event.set()
         for tid in list(self._pulse_timers.values()):
             try:
                 GLib.source_remove(tid)
@@ -1369,34 +1382,106 @@ class MiraBoxApp:
         self.data["settings"]["side_widgets"] = cfg
         return cfg
 
+    def _request_side_poll(self, force_weather=False):
+        if force_weather:
+            with self._side_poll_lock:
+                self._side_poll_force_weather = True
+        self._side_poll_event.set()
+
+    def _side_poll_loop(self):
+        while self._running:
+            with self._side_poll_lock:
+                force_weather = self._side_poll_force_weather
+                self._side_poll_force_weather = False
+            try:
+                cfg_map = core.normalize_side_widgets(self.data.get("settings", {}).get("side_widgets"))
+                self._widget_collector.collect_for_config(cfg_map, core.read_system_metrics, force_weather=force_weather)
+            except Exception as exc:
+                logging.debug("Side widget poll error: %s", exc)
+            self._side_poll_event.wait(3.0)
+            self._side_poll_event.clear()
+        self._side_poll_started = False
+
+    def _get_side_snapshot(self):
+        snap = self._widget_collector.get_snapshot()
+        if not snap.get("metrics"):
+            snap["metrics"] = core.read_system_metrics()
+        return snap
+
+    def _dispatch_widget_alert(self, slot, wcfg, alert_eval):
+        summary = alert_eval.get("summary") or tr("Alerta · MiraBox Control")
+        if wcfg.get("alert_notify") and getattr(self, "app", None) is not None:
+            try:
+                note = Gio.Notification.new(tr("Alerta · MiraBox Control"))
+                note.set_body(tr("Slot {n}: {summary}", n=slot, summary=summary))
+                self.app.send_notification(f"side-alert-{slot}", note)
+            except Exception as exc:
+                logging.debug("Alert notification failed: %s", exc)
+        if wcfg.get("alert_wake") and self._asleep:
+            try:
+                self.wake_device()
+            except Exception as exc:
+                logging.debug("Alert wake_device failed: %s", exc)
+        cmd = str(wcfg.get("alert_command") or "").strip()
+        if cmd:
+            try:
+                subprocess.Popen(cmd, shell=True, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except Exception as exc:
+                logging.warning("Alert command failed for slot %s: %s", slot, exc)
+
     def _tick_side_widgets(self):
         if not self._running:
             self._side_timer_id = None
             return False
-        if not self._asleep:
-            self._refresh_side_widgets(force=False, upload=True)
+        self._blink_phase = not self._blink_phase
+        self._refresh_side_widgets(force=False, upload=not self._asleep)
         return True
 
     def _refresh_side_widgets(self, force=False, upload=False):
         if not self.side_images:
             return
         cfg_map = self._get_side_widgets_cfg()
-        metrics = core.read_system_metrics()
+        snap = self._get_side_snapshot()
         scene_name = self.data.get("selected_scene", "")
         page_num = (self.scene.get("page", 0) if self.data.get("scenes") else 0) + 1
         changed_uploads = []
         for slot in range(1, core.SIDE_SLOTS + 1):
             wcfg = cfg_map[str(slot)]
-            sig = core._side_widget_signature(wcfg, metrics, scene_name=scene_name, page_num=page_num)
+            alert_eval = widgets.evaluate_widget_alert(wcfg, snap, slot_key=str(slot))
+            edge = self._alert_tracker.update(slot, alert_eval["is_alert"])
+            if edge == "triggered":
+                self._dispatch_widget_alert(slot, wcfg, alert_eval)
+            if self._asleep and not force:
+                continue
+            sig = widgets.side_widget_signature(
+                wcfg,
+                snap,
+                scene_name=scene_name,
+                page_num=page_num,
+                blink_phase=self._blink_phase,
+                alert_eval=alert_eval,
+                slot_key=str(slot),
+            )
             if not force and self._side_sigs.get(slot) == sig:
                 continue
             self._side_sigs[slot] = sig
             try:
-                path = core.render_side_widget(slot, wcfg, metrics=metrics, scene_name=scene_name, page_num=page_num)
+                path = core.render_side_widget(
+                    slot,
+                    wcfg,
+                    snapshot=snap,
+                    scene_name=scene_name,
+                    page_num=page_num,
+                    blink_phase=self._blink_phase,
+                    alert_eval=alert_eval,
+                )
                 if force or (self.win is not None and self.win.get_visible()):
                     self.side_images[slot].set_from_file(str(path))
                 type_label = dict(core.SIDE_WIDGET_TYPES).get(wcfg["type"], wcfg["type"])
-                self.side_tiles[slot].set_tooltip_text(f"{tr('Barra lateral · Slot {n}', n=slot)} · {tr(type_label)}")
+                tip = f"{tr('Barra lateral · Slot {n}', n=slot)} · {tr(type_label)}"
+                if alert_eval.get("is_alert") and alert_eval.get("summary"):
+                    tip = f"{tip} · {alert_eval['summary']}"
+                self.side_tiles[slot].set_tooltip_text(tip)
                 if upload and self.device is not None and not self._asleep:
                     changed_uploads.append((slot, path))
             except Exception as exc:
@@ -1413,8 +1498,8 @@ class MiraBoxApp:
         cur = dict(cfg_map[str(slot)])
         dialog = Adw.Dialog()
         dialog.set_title(tr("Barra lateral · Slot {n}", n=slot))
-        dialog.set_content_width(420)
-        dialog.set_content_height(380)
+        dialog.set_content_width(460)
+        dialog.set_content_height(640)
 
         tv = Adw.ToolbarView()
         hb = Adw.HeaderBar()
@@ -1425,39 +1510,91 @@ class MiraBoxApp:
         ))
         tv.add_top_bar(hb)
 
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+
         shell = _box(spacing=14)
-        shell.set_margin_top(16)
-        shell.set_margin_bottom(16)
+        shell.set_margin_top(14)
+        shell.set_margin_bottom(18)
         shell.set_margin_start(18)
         shell.set_margin_end(18)
 
         preview_img = Gtk.Image()
-        preview_img.set_pixel_size(88)
+        preview_img.set_pixel_size(92)
         preview_box = _box()
         preview_box.set_halign(Gtk.Align.CENTER)
         preview_box.append(preview_img)
         shell.append(preview_box)
 
-        form = Gtk.ListBox()
-        form.set_selection_mode(Gtk.SelectionMode.NONE)
-        form.add_css_class("boxed-list")
+        # ---- Main widget configuration group ----
+        main_group = Adw.PreferencesGroup(title=tr("Opciones del widget"))
 
         type_codes = [t for t, _l in core.SIDE_WIDGET_TYPES]
         type_labels = [tr(l) for _t, l in core.SIDE_WIDGET_TYPES]
         type_row = Adw.ComboRow(title=tr("Tipo de widget"))
         type_row.set_model(Gtk.StringList.new(type_labels))
         type_row.set_selected(type_codes.index(cur["type"]) if cur["type"] in type_codes else 0)
-        form.append(type_row)
+        main_group.add(type_row)
 
         label_row = Adw.EntryRow(title=tr("Etiqueta opcional"))
         label_row.set_text(cur.get("label", ""))
-        form.append(label_row)
+        main_group.add(label_row)
 
-        color_row = Adw.ActionRow(title=tr("Color de acento"))
-        swatch_box = _box(horizontal=True, spacing=6)
-        swatch_box.set_valign(Gtk.Align.CENTER)
-        swatch_btns = []
+        # Peripheral battery selector
+        periph_ids = ["auto"]
+        periph_row = Adw.ComboRow(title=tr("Dispositivo"))
 
+        def populate_peripherals(items):
+            periph_ids.clear()
+            periph_ids.append("auto")
+            labels = [tr("Automático (batería más baja)")]
+            for d in items:
+                periph_ids.append(d["id"])
+                lbl = f"{d['name']} ({d['percentage']}%)"
+                labels.append(lbl)
+            periph_row.set_model(Gtk.StringList.new(labels))
+            cur_id = cur.get("device_id") or "auto"
+            periph_row.set_selected(periph_ids.index(cur_id) if cur_id in periph_ids else 0)
+
+        cached_periphs = self._get_side_snapshot().get("peripherals") or []
+        populate_peripherals(cached_periphs)
+        main_group.add(periph_row)
+
+        # Weather city row + manual refresh button
+        city_row = Adw.EntryRow(title=tr("Ciudad"))
+        city_row.set_text(cur.get("city", ""))
+        city_refresh_btn = Gtk.Button.new_from_icon_name("view-refresh-symbolic")
+        city_refresh_btn.set_valign(Gtk.Align.CENTER)
+        city_refresh_btn.set_tooltip_text(tr("Actualizar ahora"))
+        city_refresh_btn.add_css_class("flat")
+        city_row.add_suffix(city_refresh_btn)
+        main_group.add(city_row)
+
+        # Mic / Audio mode
+        mic_codes = [m for m, _l in widgets.MIC_MODES]
+        mic_row = Adw.ComboRow(title=tr("Modo"))
+        mic_row.set_model(Gtk.StringList.new([tr(l) for _m, l in widgets.MIC_MODES]))
+        mic_row.set_selected(mic_codes.index(cur.get("mic_mode", "mic")) if cur.get("mic_mode") in mic_codes else 0)
+        main_group.add(mic_row)
+
+        # Network mode
+        net_codes = [m for m, _l in widgets.NET_MODES]
+        net_row = Adw.ComboRow(title=tr("Modo"))
+        net_row.set_model(Gtk.StringList.new([tr(l) for _m, l in widgets.NET_MODES]))
+        net_row.set_selected(net_codes.index(cur.get("net_mode", "speed")) if cur.get("net_mode") in net_codes else 0)
+        main_group.add(net_row)
+
+        # Custom command & interval
+        cmd_row = Adw.EntryRow(title=tr("Comando"))
+        cmd_row.set_text(cur.get("cmd", ""))
+        main_group.add(cmd_row)
+
+        interval_row = Adw.SpinRow.new_with_range(2, 3600, 1)
+        interval_row.set_title(tr("Intervalo (s)"))
+        interval_row.set_value(float(cur.get("interval", 10)))
+        main_group.add(interval_row)
+
+        # Image picker
         img_row = Adw.ActionRow(
             title=tr("Imagen del widget"),
             subtitle=Path(cur["image"]).name if cur.get("image") and Path(cur["image"]).is_file() else "—",
@@ -1465,20 +1602,99 @@ class MiraBoxApp:
         img_pick_btn = Gtk.Button(label=tr("Elegir…"))
         img_pick_btn.set_valign(Gtk.Align.CENTER)
         img_row.add_suffix(img_pick_btn)
-        img_row.set_visible(cur["type"] == "image")
-        form.append(img_row)
+        main_group.add(img_row)
+
+        # Color swatches
+        color_row = Adw.ActionRow(title=tr("Color de acento"))
+        swatch_box = _box(horizontal=True, spacing=6)
+        swatch_box.set_valign(Gtk.Align.CENTER)
+        swatch_btns = []
+        color_row.add_suffix(swatch_box)
+        main_group.add(color_row)
+
+        shell.append(main_group)
+
+        # ---- Alerts & triggers group ----
+        alert_group = Adw.PreferencesGroup(title=tr("Alertas y desencadenantes"))
+
+        alert_enable_row = Adw.SwitchRow(title=tr("Activar alerta"))
+        alert_enable_row.set_active(bool(cur.get("alert_enabled", False)))
+        alert_group.add(alert_enable_row)
+
+        mode_codes = [m for m, _l in widgets.WIDGET_ALERT_MODES]
+        alert_mode_row = Adw.ComboRow(title=tr("Efecto visual"))
+        alert_mode_row.set_model(Gtk.StringList.new([tr(l) for _m, l in widgets.WIDGET_ALERT_MODES]))
+        alert_mode_row.set_selected(mode_codes.index(cur.get("alert_mode", "both")) if cur.get("alert_mode") in mode_codes else 2)
+        alert_group.add(alert_mode_row)
+
+        threshold_adj = Gtk.Adjustment(value=80, lower=0, upper=100, step_increment=1, page_increment=5)
+        threshold_row = Adw.SpinRow(title=tr("Umbral máximo"), adjustment=threshold_adj)
+        alert_group.add(threshold_row)
+
+        alert_notify_row = Adw.SwitchRow(title=tr("Notificación en escritorio"))
+        alert_notify_row.set_active(bool(cur.get("alert_notify", False)))
+        alert_group.add(alert_notify_row)
+
+        alert_wake_row = Adw.SwitchRow(title=tr("Despertar MiraBox si está en reposo"))
+        alert_wake_row.set_active(bool(cur.get("alert_wake", False)))
+        alert_group.add(alert_wake_row)
+
+        alert_cmd_row = Adw.EntryRow(title=tr("Comando al dispararse (opcional)"))
+        alert_cmd_row.set_text(cur.get("alert_command", ""))
+        alert_group.add(alert_cmd_row)
+
+        shell.append(alert_group)
+
+        syncing = {"flag": False}
 
         def refresh_preview():
-            metrics = core.read_system_metrics()
+            snap = self._get_side_snapshot()
             sname = self.data.get("selected_scene", "")
             pnum = self.scene.get("page", 0) + 1
-            p = core.render_side_widget(slot, cur, metrics=metrics, scene_name=sname, page_num=pnum)
+            ev = widgets.evaluate_widget_alert(cur, snap, slot_key=str(slot))
+            p = core.render_side_widget(slot, cur, snapshot=snap, scene_name=sname, page_num=pnum, alert_eval=ev)
             preview_img.set_from_file(str(p))
 
-        def commit():
-            self.data["settings"]["side_widgets"][str(slot)] = dict(cur)
+        def update_row_visibility():
+            wtype = cur["type"]
+            periph_row.set_visible(wtype == "peripheral_battery")
+            city_row.set_visible(wtype == "weather")
+            mic_row.set_visible(wtype == "mic_audio")
+            net_row.set_visible(wtype == "network")
+            cmd_row.set_visible(wtype == "custom_cmd")
+            interval_row.set_visible(wtype == "custom_cmd")
+            img_row.set_visible(wtype == "image")
+
+            meta = widgets.WIDGET_ALERT_DEFAULTS.get(wtype) or {}
+            supported = bool(meta.get("supported")) and not (wtype == "network" and cur.get("net_mode") != "vpn")
+            alert_group.set_visible(supported)
+            enabled = bool(cur.get("alert_enabled", False))
+            alert_mode_row.set_sensitive(enabled)
+            alert_notify_row.set_sensitive(enabled)
+            alert_wake_row.set_sensitive(enabled)
+            alert_cmd_row.set_sensitive(enabled)
+
+            direction = meta.get("direction", "none")
+            show_thresh = supported and direction in ("high", "low")
+            threshold_row.set_visible(show_thresh)
+            threshold_row.set_sensitive(enabled)
+            if show_thresh:
+                syncing["flag"] = True
+                unit = meta.get("unit", "")
+                base_t = tr("Umbral mínimo") if direction == "low" else tr("Umbral máximo")
+                threshold_row.set_title(f"{base_t} ({unit})" if unit else base_t)
+                threshold_adj.set_lower(float(meta.get("min", 0)))
+                threshold_adj.set_upper(float(meta.get("max", 100)))
+                val = max(float(meta.get("min", 0)), min(float(meta.get("max", 100)), float(cur.get("alert_threshold", meta.get("default", 80)))))
+                threshold_adj.set_value(val)
+                syncing["flag"] = False
+
+        def commit(force_weather=False):
+            norm = core.normalize_side_widgets({str(slot): cur})[str(slot)]
+            self.data["settings"]["side_widgets"][str(slot)] = norm
             core.save_profile(self.data)
             self._side_sigs.pop(slot, None)
+            self._request_side_poll(force_weather=force_weather)
             self._refresh_side_widgets(force=True, upload=True)
             refresh_preview()
 
@@ -1504,18 +1720,101 @@ class MiraBoxApp:
             swatch_box.append(sb)
             swatch_btns.append((sb, hex_col))
 
-        color_row.add_suffix(swatch_box)
-        form.append(color_row)
-
         def on_type_changed(row, _p):
             idx = row.get_selected()
             if 0 <= idx < len(type_codes):
-                cur["type"] = type_codes[idx]
-                img_row.set_visible(cur["type"] == "image")
+                new_t = type_codes[idx]
+                if new_t != cur["type"]:
+                    cur["type"] = new_t
+                    cur["alert_threshold"] = widgets.default_alert_threshold(new_t)
+                    self._alert_tracker.reset(slot)
+                update_row_visibility()
+                if new_t == "peripheral_battery":
+                    def load_periphs():
+                        items = widgets.list_upower_peripherals()
+                        GLib.idle_add(lambda: (populate_peripherals(items), refresh_preview()) and False)
+                    threading.Thread(target=load_periphs, daemon=True).start()
                 commit()
 
         def on_label_changed(_entry):
             cur["label"] = label_row.get_text().strip()[:14]
+            commit()
+
+        def on_periph_changed(row, _p):
+            idx = row.get_selected()
+            if 0 <= idx < len(periph_ids):
+                cur["device_id"] = periph_ids[idx]
+                commit()
+
+        debounce_ids = {"city": None, "cmd": None}
+
+        def cancel_debounce(key):
+            tid = debounce_ids.get(key)
+            if tid is not None:
+                try:
+                    GLib.source_remove(tid)
+                except Exception:
+                    pass
+                debounce_ids[key] = None
+
+        def on_city_changed(_entry):
+            new_city = city_row.get_text().strip()[:60]
+            if new_city == cur.get("city", ""):
+                return
+            cur["city"] = new_city
+            cur["lat"] = None
+            cur["lon"] = None
+            cancel_debounce("city")
+            def flush_city():
+                debounce_ids["city"] = None
+                commit(force_weather=False)
+                return False
+            debounce_ids["city"] = GLib.timeout_add(700, flush_city)
+
+        def on_city_refresh(*_a):
+            cancel_debounce("city")
+            city = city_row.get_text().strip()[:60]
+            if not city:
+                return
+            cur["city"] = city
+            cur["lat"] = None
+            cur["lon"] = None
+            commit(force_weather=True)
+
+            def fetch_async():
+                wd = widgets.fetch_weather(city, force=True)
+                if wd.get("ok"):
+                    cur["lat"] = wd.get("lat")
+                    cur["lon"] = wd.get("lon")
+                    with self._widget_collector._lock:
+                        self._widget_collector._snapshot["weather"][city.lower()] = wd
+                    GLib.idle_add(lambda: (commit(force_weather=False)) and False)
+            threading.Thread(target=fetch_async, daemon=True).start()
+
+        def on_mic_mode_changed(row, _p):
+            idx = row.get_selected()
+            if 0 <= idx < len(mic_codes):
+                cur["mic_mode"] = mic_codes[idx]
+                commit()
+
+        def on_net_mode_changed(row, _p):
+            idx = row.get_selected()
+            if 0 <= idx < len(net_codes):
+                cur["net_mode"] = net_codes[idx]
+                update_row_visibility()
+                commit()
+
+        def on_cmd_changed(_entry):
+            cur["cmd"] = cmd_row.get_text().strip()[:300]
+            cancel_debounce("cmd")
+            def flush_cmd():
+                debounce_ids["cmd"] = None
+                commit()
+                return False
+            debounce_ids["cmd"] = GLib.timeout_add(700, flush_cmd)
+
+        def on_interval_changed(row, _p):
+            cur["interval"] = int(row.get_value())
             commit()
 
         def on_pick_img(*_a):
@@ -1530,12 +1829,69 @@ class MiraBoxApp:
                 patterns=["*.png", "*.PNG", "*.jpg", "*.JPG", "*.jpeg", "*.JPEG", "*.webp", "*.WEBP", "*.bmp", "*.BMP"],
             )
 
+        def on_alert_enabled(row, _p):
+            cur["alert_enabled"] = row.get_active()
+            self._alert_tracker.reset(slot)
+            update_row_visibility()
+            commit()
+
+        def on_alert_mode(row, _p):
+            idx = row.get_selected()
+            if 0 <= idx < len(mode_codes):
+                cur["alert_mode"] = mode_codes[idx]
+                commit()
+
+        def on_threshold_changed(row, _p):
+            if syncing["flag"]:
+                return
+            cur["alert_threshold"] = int(round(row.get_value()))
+            self._alert_tracker.reset(slot)
+            commit()
+
+        def on_alert_notify(row, _p):
+            cur["alert_notify"] = row.get_active()
+            commit()
+
+        def on_alert_wake(row, _p):
+            cur["alert_wake"] = row.get_active()
+            commit()
+
+        def on_alert_cmd(_entry):
+            cur["alert_command"] = alert_cmd_row.get_text().strip()[:300]
+            commit()
+
         type_row.connect("notify::selected", on_type_changed)
         label_row.connect("changed", on_label_changed)
+        periph_row.connect("notify::selected", on_periph_changed)
+        city_row.connect("changed", on_city_changed)
+        city_refresh_btn.connect("clicked", on_city_refresh)
+        mic_row.connect("notify::selected", on_mic_mode_changed)
+        net_row.connect("notify::selected", on_net_mode_changed)
+        cmd_row.connect("changed", on_cmd_changed)
+        interval_row.connect("notify::value", on_interval_changed)
         img_pick_btn.connect("clicked", on_pick_img)
+        alert_enable_row.connect("notify::active", on_alert_enabled)
+        alert_mode_row.connect("notify::selected", on_alert_mode)
+        threshold_row.connect("notify::value", on_threshold_changed)
+        alert_notify_row.connect("notify::active", on_alert_notify)
+        alert_wake_row.connect("notify::active", on_alert_wake)
+        alert_cmd_row.connect("changed", on_alert_cmd)
 
-        shell.append(form)
-        tv.set_content(shell)
+        # Ensure live peripheral list populates even if slot starts as peripheral_battery
+        if cur["type"] == "peripheral_battery":
+            def init_periphs():
+                items = widgets.list_upower_peripherals()
+                GLib.idle_add(lambda: (populate_peripherals(items), refresh_preview()) and False)
+            threading.Thread(target=init_periphs, daemon=True).start()
+
+        def on_dialog_closed(*_a):
+            cancel_debounce("city")
+            cancel_debounce("cmd")
+
+        dialog.connect("closed", on_dialog_closed)
+        update_row_visibility()
+        scroller.set_child(shell)
+        tv.set_content(scroller)
         dialog.set_child(tv)
         refresh_preview()
         dialog.present(self.win)
@@ -3996,6 +4352,7 @@ class MiraBoxApp:
             except Exception:
                 pass
             self._side_timer_id = None
+        self._side_poll_event.set()
         for tid in list(self._pulse_timers.values()):
             try:
                 GLib.source_remove(tid)

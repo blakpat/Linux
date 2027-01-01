@@ -28,6 +28,7 @@ cp "$ROOT/ui.py" "$APP/ui.py"
 cp "$ROOT/core.py" "$APP/core.py"
 cp "$ROOT/i18n.py" "$APP/i18n.py"
 cp "$ROOT/tray.py" "$APP/tray.py"
+cp "$ROOT/widgets.py" "$APP/widgets.py"
 VERSION=$("$ROOT/.venv/bin/python" -c "import pathlib, tomllib; print(tomllib.loads(pathlib.Path('$ROOT/pyproject.toml').read_text(encoding='utf-8'))['project']['version'])")
 printf '%s\n' "$VERSION" > "$APP/VERSION"
 cp -a "$SITE/PIL" "$SITE/pillow.libs" "$SITE/pillow-"*.dist-info "$SITE/pyudev" "$SITE/pyudev-"*.dist-info "$SITE/StreamDock" "$SITE/streamdock-"*.dist-info "$APP/vendor/"
