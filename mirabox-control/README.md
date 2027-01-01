@@ -53,6 +53,22 @@ Controlador de escritorio nativo (**GTK4 + libadwaita 1.5**) para **MiraBox HSV2
 | Atajos y texto (`hotkey`, `text`) | ✅ Portal `RemoteDesktop` v2 (+ D-Bus directo GNOME) | ✅ `xdotool` |
 | Cambio automático por app activa | ⚠️ Solo ventanas XWayland (`xdotool`) | ✅ Completo |
 
+## Dispositivos compatibles
+
+La interfaz adapta automáticamente la vista del bisel (con o sin barra lateral de 3 widgets), la resolución de iconos y el mapeo de teclas según el modelo detectado por USB.
+
+| Modelo | VID:PID | Teclas | Barra lateral (3 LCD) | Estado |
+| :--- | :---: | :---: | :---: | :---: |
+| **MiraBox HSV293S / Stream Dock 293S** | `5548:6670` | 15 (5×3) | ✅ `80×80` | ✅ Probado |
+| **Stream Dock 293sV3** | `6603:1014` | 15 (5×3) | ✅ `96×96` | 🧪 Experimental |
+| **Stream Dock 293** | `5500:1001` | 15 (5×3) | — | 🧪 Experimental |
+| **Stream Dock 293V3** | `6603:1005`, `1006`, `1010` | 15 (5×3) | — | 🧪 Experimental |
+| **Stream Dock M18** | `5548:1000`, `6603:1009`, `1012` | 15 (5×3) | — | 🧪 Experimental |
+| **Stream Dock Mini / XL** | varios | 6 / 32 | — | 🚧 Próximamente |
+| **M3 / N1 / N3 / N4 / N4Pro / H1Pro / K1Pro** | varios | 6–20 + ruedas | Parcial | 🚧 Próximamente |
+
+> Los modelos marcados como **Experimental** ya están incluidos en `99-mirabox.rules` y en la detección automática a partir del SDK oficial `StreamDock`, pero aún están pendientes de validación en hardware real. Si tienes uno, ¡cualquier issue/PR con feedback es bienvenido!
+
 ## Requisitos
 
 - **Sistema operativo**: Ubuntu 24.04 LTS x86_64 (Python 3.12).

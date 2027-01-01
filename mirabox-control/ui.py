@@ -963,6 +963,7 @@ class MiraBoxApp:
         self.side_images = {}
         self.side_empty_boxes = {}
         self.side_alert_dots = {}
+        self._active_device_profile = dict(core.DEFAULT_DEVICE_PROFILE)
         self._side_sigs = {}
         self._key_widget_sigs = {}
         self._side_timer_id = None
@@ -1505,12 +1506,14 @@ class MiraBoxApp:
         sep = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
         sep.add_css_class("side-divider")
         deck_bezel.append(sep)
+        self.side_sep = sep
 
         side_col = _box(spacing=10)
         side_col.add_css_class("side-strip")
         side_col.set_valign(Gtk.Align.CENTER)
         self._build_side_widgets(side_col)
         deck_bezel.append(side_col)
+        self.side_col = side_col
 
         # Fallback drop target on bezel -> assigns library action to currently selected key
         bezel_drop = Gtk.DropTarget.new(str, Gdk.DragAction.COPY)
@@ -1530,6 +1533,7 @@ class MiraBoxApp:
         side_kicker.set_margin_top(2)
         side_kicker.set_can_target(False)
         bezel_ov.add_overlay(side_kicker)
+        self.side_kicker = side_kicker
         deck_wrap.append(bezel_ov)
         panel.append(deck_wrap)
 
@@ -1665,12 +1669,27 @@ class MiraBoxApp:
                 self._side_poll_force_weather = True
         self._side_poll_event.set()
 
+    def _has_side_bar(self):
+        return int(self._active_device_profile.get("side_slots", core.SIDE_SLOTS) or 0) > 0
+
+    def _apply_device_profile(self, profile):
+        prof = dict(profile or core.DEFAULT_DEVICE_PROFILE)
+        self._active_device_profile = prof
+        has_side = int(prof.get("side_slots", 0) or 0) > 0
+        for w in (getattr(self, "side_sep", None), getattr(self, "side_col", None), getattr(self, "side_kicker", None)):
+            if w is not None:
+                w.set_visible(has_side)
+        if getattr(self, "_window_title", None) is not None and self.device is not None:
+            exp = f" · {tr('Experimental')}" if not prof.get("tested", True) else ""
+            self._window_title.set_subtitle(f"{prof['name']} ({prof['vid']:04X}:{prof['pid']:04X}){exp}")
+
     def _collect_all_widget_cfgs(self):
-        """Return combined dict of side slots + active-page key widgets for polling."""
+        """Return combined dict of side slots (if present) + active-page key widgets for polling."""
         combined = {}
-        side_map = core.normalize_side_widgets(self.data.get("settings", {}).get("side_widgets"))
-        for s in range(1, core.SIDE_SLOTS + 1):
-            combined[f"side:{s}"] = side_map[str(s)]
+        if self._has_side_bar():
+            side_map = core.normalize_side_widgets(self.data.get("settings", {}).get("side_widgets"))
+            for s in range(1, core.SIDE_SLOTS + 1):
+                combined[f"side:{s}"] = side_map[str(s)]
         try:
             if self.data.get("scenes"):
                 keys_map = self.page.get("keys") or {}
@@ -1756,8 +1775,9 @@ class MiraBoxApp:
         changed_keys = []
         ui_visible = force or (self.win is not None and self.win.get_visible())
 
-        # ---- 1) Vertical side slots (hardware keys 16-18) ----
-        for slot in range(1, core.SIDE_SLOTS + 1):
+        # ---- 1) Vertical side slots (hardware keys 16-18, only on models with side LCDs) ----
+        has_side = self._has_side_bar()
+        for slot in (range(1, core.SIDE_SLOTS + 1) if has_side else ()):
             if slot not in self.side_images:
                 continue
             wcfg = cfg_map[str(slot)]
@@ -3368,11 +3388,12 @@ class MiraBoxApp:
             self._close_device(restore_boot=False)
             device = core.connect(callback=self._dispatcher, settings=self.data["settings"])
             if device is None:
-                self.events.put(("status", "No se detectó HSV293S (5548:6670)."))
+                self.events.put(("status", tr("No se detectó ningún MiraBox/StreamDock compatible.")))
                 return
             self.device = device
             self._asleep = False
             self._last_activity_ts = time.monotonic()
+            prof = dict(core.ACTIVE_DEVICE_PROFILE)
             errors, uploaded = core.upload_device_keys(
                 device, lambda: self.page["keys"], self.data["settings"]
             )
@@ -3380,9 +3401,10 @@ class MiraBoxApp:
                 self.events.put(("status", f"No se pudieron cargar las teclas: {', '.join(map(str, errors))}"))
             if uploaded:
                 self.events.put(("uploaded", f"Pantalla actualizada · {len(uploaded)} teclas"))
-            fw = getattr(device, "firmware_version", None) or "HSV293S"
-            self.events.put(("connected", f"Conectado · firmware {fw}"))
-            GLib.idle_add(lambda: (self._refresh_side_widgets(force=True, upload=True)) and False)
+            exp = f" · {tr('Experimental')}" if not prof.get("tested", True) else ""
+            sub = f"{prof['name']} ({prof['vid']:04X}:{prof['pid']:04X}){exp}"
+            self.events.put(("connected", sub))
+            GLib.idle_add(lambda p=prof: (self._apply_device_profile(p), self._refresh_side_widgets(force=True, upload=True)) and False)
         except Exception as exc:
             self.events.put(("status", str(exc)))
 

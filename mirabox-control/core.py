@@ -42,7 +42,7 @@ import widgets
 
 APP_NAME = "MiraBox Control"
 APP_ROOT = Path(__file__).resolve().parent
-APP_VERSION_FALLBACK = "0.6.23"
+APP_VERSION_FALLBACK = "0.6.24"
 DEVICE_IO_LOCK = threading.RLock()
 GITHUB_REPO = "blakpat/Linux"
 RELEASE_TAG_PREFIX = "mirabox-control-v"
@@ -66,10 +66,46 @@ SIDE_WIDGET_COLORS = widgets.SIDE_WIDGET_COLORS
 default_side_widgets = widgets.default_side_widgets
 normalize_side_widgets = widgets.normalize_side_widgets
 normalize_widget_cfg = widgets.normalize_widget_cfg
-# HSV293S wire IDs run down columns from right to left, while the app and
-# preset profiles use the natural visual order (left-to-right, top-to-bottom).
-VISUAL_TO_DEVICE_KEY = (13, 10, 7, 4, 1, 14, 11, 8, 5, 2, 15, 12, 9, 6, 3)
+# HSV293S / 293sV3 wire IDs run down columns from right to left, while 293 / 293V3 / M18
+# already use logical row-major ordering (1..15) inside the StreamDock SDK.
+VISUAL_TO_DEVICE_KEY_293S = (13, 10, 7, 4, 1, 14, 11, 8, 5, 2, 15, 12, 9, 6, 3)
+VISUAL_TO_DEVICE_KEY_ROW = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+VISUAL_TO_DEVICE_KEY = VISUAL_TO_DEVICE_KEY_293S
 DEVICE_TO_VISUAL_KEY = {device: visual for visual, device in enumerate(VISUAL_TO_DEVICE_KEY, 1)}
+
+SUPPORTED_DEVICES = {
+    (0x5548, 0x6670): {"vid": 0x5548, "pid": 0x6670, "name": "MiraBox HSV293S", "short": "HSV293S", "keys": 15, "side_slots": 3, "key_size": 85, "side_size": 80, "visual_to_device": VISUAL_TO_DEVICE_KEY_293S, "tested": True},
+    (0x6603, 0x1014): {"vid": 0x6603, "pid": 0x1014, "name": "MiraBox Stream Dock 293sV3", "short": "293sV3", "keys": 15, "side_slots": 3, "key_size": 96, "side_size": 96, "visual_to_device": VISUAL_TO_DEVICE_KEY_293S, "tested": False},
+    (0x5500, 0x1001): {"vid": 0x5500, "pid": 0x1001, "name": "MiraBox Stream Dock 293", "short": "293", "keys": 15, "side_slots": 0, "key_size": 100, "side_size": 0, "visual_to_device": VISUAL_TO_DEVICE_KEY_ROW, "tested": False},
+    (0x6603, 0x1005): {"vid": 0x6603, "pid": 0x1005, "name": "MiraBox Stream Dock 293V3", "short": "293V3", "keys": 15, "side_slots": 0, "key_size": 112, "side_size": 0, "visual_to_device": VISUAL_TO_DEVICE_KEY_ROW, "tested": False},
+    (0x6603, 0x1006): {"vid": 0x6603, "pid": 0x1006, "name": "MiraBox Stream Dock 293V3", "short": "293V3", "keys": 15, "side_slots": 0, "key_size": 112, "side_size": 0, "visual_to_device": VISUAL_TO_DEVICE_KEY_ROW, "tested": False},
+    (0x6603, 0x1010): {"vid": 0x6603, "pid": 0x1010, "name": "MiraBox Stream Dock 293V3", "short": "293V3", "keys": 15, "side_slots": 0, "key_size": 112, "side_size": 0, "visual_to_device": VISUAL_TO_DEVICE_KEY_ROW, "tested": False},
+    (0x5548, 0x1000): {"vid": 0x5548, "pid": 0x1000, "name": "MiraBox Stream Dock M18", "short": "M18", "keys": 15, "side_slots": 0, "key_size": 64, "side_size": 0, "visual_to_device": VISUAL_TO_DEVICE_KEY_ROW, "tested": False},
+    (0x6603, 0x1009): {"vid": 0x6603, "pid": 0x1009, "name": "MiraBox Stream Dock M18", "short": "M18", "keys": 15, "side_slots": 0, "key_size": 64, "side_size": 0, "visual_to_device": VISUAL_TO_DEVICE_KEY_ROW, "tested": False},
+    (0x6603, 0x1012): {"vid": 0x6603, "pid": 0x1012, "name": "MiraBox Stream Dock M18", "short": "M18", "keys": 15, "side_slots": 0, "key_size": 64, "side_size": 0, "visual_to_device": VISUAL_TO_DEVICE_KEY_ROW, "tested": False},
+}
+DEFAULT_DEVICE_PROFILE = SUPPORTED_DEVICES[(0x5548, 0x6670)]
+ACTIVE_DEVICE_PROFILE = dict(DEFAULT_DEVICE_PROFILE)
+
+
+def get_device_profile(device_or_vid_pid):
+    if isinstance(device_or_vid_pid, tuple) and len(device_or_vid_pid) == 2:
+        key = (int(device_or_vid_pid[0]), int(device_or_vid_pid[1]))
+    else:
+        vid = int(getattr(device_or_vid_pid, "vendor_id", 0) or 0)
+        pid = int(getattr(device_or_vid_pid, "product_id", 0) or 0)
+        key = (vid, pid)
+    return dict(SUPPORTED_DEVICES.get(key) or DEFAULT_DEVICE_PROFILE)
+
+
+def set_active_device_profile(profile):
+    global ACTIVE_DEVICE_PROFILE, VISUAL_TO_DEVICE_KEY, DEVICE_TO_VISUAL_KEY
+    prof = dict(profile or DEFAULT_DEVICE_PROFILE)
+    ACTIVE_DEVICE_PROFILE = prof
+    v2d = tuple(prof.get("visual_to_device") or VISUAL_TO_DEVICE_KEY_293S)
+    VISUAL_TO_DEVICE_KEY = v2d
+    DEVICE_TO_VISUAL_KEY = {dev_k: vis for vis, dev_k in enumerate(v2d, 1)}
+    return prof
 BG = "#181a1d"
 PANEL = "#202327"
 PANEL2 = "#272a2e"
@@ -892,15 +928,16 @@ def _side_widget_signature(widget_cfg, metrics=None, scene_name="", page_num=1, 
     )
 
 
-def render_side_widget(slot, widget_cfg, metrics=None, scene_name="", page_num=1, size=80, blink_phase=False, alert_eval=None, *, snapshot=None, out_path=None):
+def render_side_widget(slot, widget_cfg, metrics=None, scene_name="", page_num=1, size=None, blink_phase=False, alert_eval=None, *, snapshot=None, out_path=None):
     """Render one vertical side-bar widget tile to CONFIG_DIR/side-<slot>.jpg."""
+    eff_size = int(size or ACTIVE_DEVICE_PROFILE.get("side_size") or 80)
     return widgets.render_side_widget(
         slot,
         widget_cfg,
         snapshot=snapshot,
         scene_name=scene_name,
         page_num=page_num,
-        size=size,
+        size=eff_size,
         blink_phase=blink_phase,
         alert_eval=alert_eval,
         out_path=out_path,
@@ -936,7 +973,9 @@ def upload_side_widgets(device, items):
 
 def upload_mixed_widgets(device, key_items=(), side_items=()):
     """Upload changed main-key widgets (1..15) and side widgets (1..3) with one refresh()."""
-    if not device or (not key_items and not side_items):
+    has_side = int(ACTIVE_DEVICE_PROFILE.get("side_slots", 0) or 0) > 0
+    eff_side = side_items if has_side else ()
+    if not device or (not key_items and not eff_side):
         return []
     results = []
     try:
@@ -952,7 +991,7 @@ def upload_mixed_widgets(device, key_items=(), side_items=()):
                 except Exception as exc:
                     results.append((f"key:{key_num}", -1))
                     logging.warning("key widget %s upload failed: %s", key_num, exc)
-            for slot, path in (side_items or ()):
+            for slot, path in (eff_side or ()):
                 if not (1 <= int(slot) <= SIDE_SLOTS):
                     continue
                 hw_key = SIDE_SLOT_TO_DEVICE_KEY[int(slot) - 1]
@@ -1019,10 +1058,14 @@ def connect(callback=None, settings=None):
         from StreamDock.DeviceManager import DeviceManager
         manager = DeviceManager()
         devices = manager.enumerate()
-        device = next((d for d in devices if d.vendor_id == 0x5548 and d.product_id == 0x6670), None)
+        matched = [d for d in devices if (d.vendor_id, d.product_id) in SUPPORTED_DEVICES]
+        # Prefer tested HSV293S if multiple supported decks are plugged in simultaneously.
+        matched.sort(key=lambda d: (0 if SUPPORTED_DEVICES[(d.vendor_id, d.product_id)]["tested"] else 1))
+        device = matched[0] if matched else None
         if device is None:
-            logging.warning("No se detectó HSV293S (5548:6670).")
+            logging.warning("No se detectó ningún MiraBox/StreamDock compatible (familia 15 teclas).")
             return None
+        profile = set_active_device_profile(get_device_profile(device))
         if not device.open():
             raise RuntimeError("No se pudo abrir HID; comprueba permisos y cierra otra app del dispositivo.")
         device.init()
@@ -1031,7 +1074,10 @@ def connect(callback=None, settings=None):
         if callback is not None:
             device.set_key_callback(callback)
         device.set_brightness(int((settings or {}).get("brightness", 80)))
-        logging.info("MiraBox connected; key callback registered")
+        logging.info(
+            "Connected %s (%04x:%04x, side_slots=%s, tested=%s); key callback registered",
+            profile["name"], profile["vid"], profile["pid"], profile["side_slots"], profile["tested"],
+        )
         return device
     except Exception as exc:
         logging.exception("Connect failed: %s", exc)
