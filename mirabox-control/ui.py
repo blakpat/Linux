@@ -31,6 +31,7 @@ except (ImportError, ValueError) as exc:
 try:
     import core
     import i18n
+    import tray
     from i18n import tr
 except Exception as exc:
     raise ImportError(f"No se pudo importar core.py: {exc}") from exc
@@ -749,6 +750,9 @@ class MiraBoxApp:
         self._sleep_deadline = 0.0
         self._last_activity_ts = time.monotonic()
         self._idle_sleep_id = None
+        self._tray = None
+        self._quitting = False
+        self._tray_notified = False
 
         # Ordered action list for Adw.ComboRow ("none" at index 0)
         self._kind_list = ["none", *[kind for _g, _l, kind in FUNCTIONS]]
@@ -768,14 +772,16 @@ class MiraBoxApp:
     # ------------------------------------------------------------------
     def start(self):
         if self.win is not None:
-            self.win.present()
+            self.show_window()
             return
         add_css()
         set_dark_theme()
         self._running = True
         self._build_window()
         self._refresh_all()
-        self.win.present()
+        self._start_tray()
+        if not self.data["settings"].get("start_minimized", False):
+            self.win.present()
         GLib.timeout_add(120, self._drain_events)
         GLib.timeout_add(300, self._maybe_minimize)
         GLib.timeout_add(200, self._start_connect)
@@ -788,20 +794,99 @@ class MiraBoxApp:
             self._action_worker_started = True
             threading.Thread(target=self._action_worker, daemon=True).start()
 
+    def show_window(self):
+        if self.win is not None:
+            self.win.set_visible(True)
+            self.win.present()
+
+    def _start_tray(self):
+        if self._tray is not None:
+            return
+        try:
+            self._tray = tray.TrayIcon(
+                app_name=core.APP_NAME,
+                icon_name="mirabox-control",
+                icon_theme_path=str(core.APP_ROOT / "assets"),
+                on_activate=self.show_window,
+                on_action=self._on_tray_action,
+                menu_items_fn=self._tray_menu_items,
+            )
+            self._tray.start()
+        except Exception as exc:
+            logging.warning("Tray startup skipped: %s", exc)
+            self._tray = None
+
+    def _tray_menu_items(self):
+        sleep_label = tr("Despertar MiraBox") if self._asleep else tr("Modo reposo")
+        return [
+            ("show", tr("Mostrar MiraBox Control")),
+            ("toggle_sleep", sleep_label),
+            ("reconnect", tr("Reconectar dispositivo")),
+            ("-", ""),
+            ("quit", tr("Salir")),
+        ]
+
+    def _on_tray_action(self, key):
+        if key == "show":
+            self.show_window()
+        elif key == "toggle_sleep":
+            if self._asleep:
+                self.wake_device()
+            else:
+                self.sleep_device()
+        elif key == "reconnect":
+            self._on_reconnect()
+        elif key == "quit":
+            self._quit_app()
+
     def _maybe_minimize(self):
         if self.win is not None and self.data["settings"].get("start_minimized"):
-            try:
-                self.win.minimize()
-            except Exception:
-                pass
+            if self._tray is not None and self._tray.active and self.data["settings"].get("minimize_to_tray", True):
+                self.win.set_visible(False)
+            else:
+                try:
+                    self.win.minimize()
+                except Exception:
+                    pass
         return False
 
     def _start_connect(self):
         threading.Thread(target=self._connect, daemon=True).start()
         return False
 
+    def _quit_app(self):
+        self._quitting = True
+        self._running = False
+        self._cancel_sleep_timer(notify=False)
+        if self._idle_sleep_id is not None:
+            try:
+                GLib.source_remove(self._idle_sleep_id)
+            except Exception:
+                pass
+            self._idle_sleep_id = None
+        for tid in list(self._pulse_timers.values()):
+            try:
+                GLib.source_remove(tid)
+            except Exception:
+                pass
+        self._pulse_timers.clear()
+        if self._splash is not None:
+            self._splash.finish()
+        if self._tray is not None:
+            self._tray.stop()
+            self._tray = None
+        self._action_queue.put(None)
+        self._close_device(restore_boot=True)
+        try:
+            self.app.quit()
+        except Exception:
+            pass
+
     def _on_shutdown(self):
         self._running = False
+        if self._tray is not None:
+            self._tray.stop()
+            self._tray = None
         self._action_queue.put(None)
         self._close_device(restore_boot=True)
 
@@ -914,6 +999,8 @@ class MiraBoxApp:
         box.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
         add_item(tr("MiraBox Space (web)"), lambda: webbrowser.open(TEENA_URL), "web-browser-symbolic")
         add_item(tr("Guía de inicio (web)"), lambda: webbrowser.open(GUIDE_URL), "help-contents-symbolic")
+        box.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        add_item(tr("Salir"), self._quit_app, "application-exit-symbolic")
         pop.set_child(box)
         return pop
 
@@ -1876,6 +1963,8 @@ class MiraBoxApp:
             except Exception as exc:
                 logging.warning("Failed to enter sleep mode: %s", exc)
         self._set_status(tr("Modo reposo · pulsa cualquier tecla del MiraBox para encender"))
+        if self._tray is not None:
+            self._tray.notify_menu_changed()
 
     def wake_device(self):
         """Restore backlight brightness without running the action under the wake tap."""
@@ -1895,6 +1984,8 @@ class MiraBoxApp:
             msg = tr("MiraBox encendido")
             self._set_status(msg)
             self._toast(msg, timeout=2)
+        if self._tray is not None:
+            self._tray.notify_menu_changed()
 
     def _dispatcher(self, device, event):
         try:
@@ -2843,6 +2934,19 @@ class MiraBoxApp:
         sw_min.connect("notify::active", on_min_changed)
         g_general.add(sw_min)
 
+        sw_tray = Adw.SwitchRow(
+            title=tr("Minimizar a la bandeja al cerrar"),
+            subtitle=tr("Sigue activo en segundo plano al cerrar la ventana; usa «Salir» en la bandeja o menú para cerrar por completo"),
+        )
+        sw_tray.set_active(bool(settings.get("minimize_to_tray", True)))
+
+        def on_tray_changed(row, _p):
+            self.data["settings"]["minimize_to_tray"] = row.get_active()
+            core.save_profile(self.data)
+
+        sw_tray.connect("notify::active", on_tray_changed)
+        g_general.add(sw_tray)
+
         sw_splash = Adw.SwitchRow(
             title=tr("Animación al iniciar"),
             subtitle=tr("Muestra la animación del logo y título al abrir la aplicación"),
@@ -3607,6 +3711,21 @@ class MiraBoxApp:
     # close / shutdown
     # ------------------------------------------------------------------
     def _on_close(self, *_args):
+        if (
+            not self._quitting
+            and self.data["settings"].get("minimize_to_tray", True)
+            and self.win is not None
+        ):
+            self.win.set_visible(False)
+            if not self._tray_notified:
+                self._tray_notified = True
+                try:
+                    note = Gio.Notification.new(core.APP_NAME)
+                    note.set_body(tr("Ejecutándose en segundo plano en la bandeja"))
+                    self.app.send_notification("tray-hint", note)
+                except Exception:
+                    pass
+            return True
         self._cancel_sleep_timer(notify=False)
         if self._idle_sleep_id is not None:
             try:
@@ -3622,6 +3741,9 @@ class MiraBoxApp:
         self._pulse_timers.clear()
         if self._splash is not None:
             self._splash.finish()
+        if self._tray is not None:
+            self._tray.stop()
+            self._tray = None
         self._close_device(restore_boot=True)
         return False
 
