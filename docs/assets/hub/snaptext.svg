@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3584e4"/>
+      <stop offset="100%" stop-color="#1a5fb4"/>
+    </linearGradient>
+    <linearGradient id="scan" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#62a0ea" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#99c1f1" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#62a0ea" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded squircle tile -->
+  <rect x="10" y="10" width="108" height="108" rx="26" fill="url(#bg)"/>
+  <rect x="11" y="11" width="106" height="106" rx="25" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="2"/>
+
+  <!-- Viewfinder corners -->
+  <g fill="none" stroke="#ffffff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M30 48 V36 Q30 30 36 30 H48"/>
+    <path d="M80 30 H92 Q98 30 98 36 V48"/>
+    <path d="M30 80 V92 Q30 98 36 98 H48"/>
+    <path d="M98 80 V92 Q98 98 92 98 H80"/>
+  </g>
+
+  <!-- Extracted text lines -->
+  <rect x="40" y="45" width="44" height="7" rx="3.5" fill="#ffffff" fill-opacity="0.95"/>
+  <rect x="40" y="60" width="48" height="7" rx="3.5" fill="#ffffff" fill-opacity="0.95"/>
+  <rect x="40" y="75" width="32" height="7" rx="3.5" fill="#99c1f1" fill-opacity="0.95"/>
+
+  <!-- Subtle scan highlight line -->
+  <rect x="24" y="62.5" width="80" height="3" rx="1.5" fill="url(#scan)"/>
+</svg>
