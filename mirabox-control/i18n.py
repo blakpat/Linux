@@ -233,7 +233,18 @@ EN = {
     "Nombre de la escena destino": "Target scene name",
     "Nombre de la carpeta": "Folder name",
     "Escena padre": "Parent scene",
+    "Temporizador opcional (ej. 30s, 5m, 1m 30s o vacío = ahora)": "Optional timer (e.g. 30s, 5m, 1m 30s or empty = now)",
     "Usa «Editar pasos…» para configurar": "Use “Edit steps…” to configure",
+    "Temporizador de reposo": "Sleep timer",
+    "Desactivado (solo manual)": "Disabled (manual only)",
+    "Se apaga tras {t} sin actividad": "Sleeps after {t} of inactivity",
+    "Seg": "Sec",
+    "Min": "Min",
+    "Reposo en {t} · pulsa de nuevo para cancelar": "Sleeping in {t} · press again to cancel",
+    "Temporizador de reposo cancelado": "Sleep timer cancelled",
+    "Modo reposo · pulsa cualquier tecla del MiraBox para encender": "Sleep mode · press any MiraBox key to wake",
+    "MiraBox encendido": "MiraBox awake",
+    "El HSV293S no dispone de pantalla táctil; el SDK no soporta actualización de firmware.": "The HSV293S has no touchscreen; the SDK does not support firmware updates.",
 
     # Preferences dialog
     "General": "General",

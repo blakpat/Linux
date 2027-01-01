@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from pathlib import Path
 
@@ -61,7 +62,7 @@ CATEGORY_ICONS = {
     "GNOME": "computer-symbolic",
 }
 NO_VALUE_KINDS = {
-    "none", "page_prev", "page_next", "brightness_up", "brightness_down", "sleep",
+    "none", "page_prev", "page_next", "brightness_up", "brightness_down",
     "media_play", "media_next", "media_prev", "volume_up", "volume_down",
     "mute", "mic_mute",
 }
@@ -744,6 +745,10 @@ class MiraBoxApp:
         self._action_queue = queue.Queue()
         self._action_worker_started = False
         self._asleep = False
+        self._sleep_timer_id = None
+        self._sleep_deadline = 0.0
+        self._last_activity_ts = time.monotonic()
+        self._idle_sleep_id = None
 
         # Ordered action list for Adw.ComboRow ("none" at index 0)
         self._kind_list = ["none", *[kind for _g, _l, kind in FUNCTIONS]]
@@ -777,6 +782,8 @@ class MiraBoxApp:
         GLib.timeout_add(150, self._maybe_check_updates)
         GLib.timeout_add(5000, self._check_app_scene)
         GLib.timeout_add_seconds(6 * 3600, self._periodic_update_check)
+        if self._idle_sleep_id is None:
+            self._idle_sleep_id = GLib.timeout_add_seconds(1, self._check_idle_sleep)
         if not self._action_worker_started:
             self._action_worker_started = True
             threading.Thread(target=self._action_worker, daemon=True).start()
@@ -1797,24 +1804,83 @@ class MiraBoxApp:
     # device
     # ------------------------------------------------------------------
     def _close_device(self, restore_boot=False):
+        self._cancel_sleep_timer(notify=False)
         device = self.device
         self.device = None
         self._asleep = False
         if device is not None:
             core.close_device_clean(device, self.data.get("settings"), restore_boot=restore_boot)
 
+    def _cancel_sleep_timer(self, notify=False):
+        had_timer = self._sleep_timer_id is not None
+        if had_timer:
+            try:
+                GLib.source_remove(self._sleep_timer_id)
+            except Exception:
+                pass
+            self._sleep_timer_id = None
+        self._sleep_deadline = 0.0
+        if notify and had_timer:
+            msg = tr("Temporizador de reposo cancelado")
+            self._set_status(msg)
+            self._toast(msg, timeout=2)
+        return had_timer
+
+    def schedule_sleep(self, seconds):
+        """Start a cancellable countdown that puts the MiraBox to sleep."""
+        self._cancel_sleep_timer(notify=False)
+        secs = max(1, int(round(seconds)))
+        self._sleep_deadline = time.monotonic() + secs
+        msg = tr("Reposo en {t} · pulsa de nuevo para cancelar", t=core.format_countdown(secs))
+        self._set_status(msg)
+        self._toast(msg, timeout=3)
+
+        def tick():
+            if not self._running or self._asleep:
+                self._sleep_timer_id = None
+                self._sleep_deadline = 0.0
+                return False
+            remaining = self._sleep_deadline - time.monotonic()
+            if remaining <= 0.05:
+                self._sleep_timer_id = None
+                self._sleep_deadline = 0.0
+                self.sleep_device()
+                return False
+            self._set_status(tr("Reposo en {t} · pulsa de nuevo para cancelar", t=core.format_countdown(remaining)))
+            return True
+
+        self._sleep_timer_id = GLib.timeout_add(1000, tick)
+
+    def _check_idle_sleep(self):
+        if not self._running:
+            self._idle_sleep_id = None
+            return False
+        timeout_sec = max(0, int(self.data["settings"].get("sleep_timeout_seconds", 0) or 0))
+        if (
+            timeout_sec > 0
+            and self.device is not None
+            and not self._asleep
+            and self._sleep_timer_id is None
+            and (time.monotonic() - self._last_activity_ts) >= timeout_sec
+        ):
+            self.sleep_device()
+        return True
+
     def sleep_device(self):
         """Turn off the LCD backlight while keeping the HID reader active so any tap wakes it."""
+        self._cancel_sleep_timer(notify=False)
         self._asleep = True
         if self.device is not None:
             try:
                 self.device.set_brightness(0)
             except Exception as exc:
                 logging.warning("Failed to enter sleep mode: %s", exc)
-        self._set_status("Modo reposo · pulsa cualquier tecla del MiraBox para encender")
+        self._set_status(tr("Modo reposo · pulsa cualquier tecla del MiraBox para encender"))
 
     def wake_device(self):
         """Restore backlight brightness without running the action under the wake tap."""
+        self._cancel_sleep_timer(notify=False)
+        self._last_activity_ts = time.monotonic()
         was_asleep = self._asleep
         self._asleep = False
         if self.device is not None:
@@ -1826,8 +1892,9 @@ class MiraBoxApp:
             except Exception as exc:
                 logging.warning("Failed to wake device: %s", exc)
         if was_asleep:
-            self._set_status("MiraBox encendido")
-            self._toast("MiraBox encendido", timeout=2)
+            msg = tr("MiraBox encendido")
+            self._set_status(msg)
+            self._toast(msg, timeout=2)
 
     def _dispatcher(self, device, event):
         try:
@@ -1904,6 +1971,7 @@ class MiraBoxApp:
             while True:
                 kind, payload = self.events.get_nowait()
                 if kind == "run":
+                    self._last_activity_ts = time.monotonic()
                     self._flash_tile(payload, "hw-press", duration_ms=300)
                     self.run_action(payload)
                 elif kind == "wake":
@@ -2147,8 +2215,14 @@ class MiraBoxApp:
             if kind == "sleep":
                 if self._asleep:
                     self.wake_device()
+                elif self._sleep_timer_id is not None:
+                    self._cancel_sleep_timer(notify=True)
                 else:
-                    self.sleep_device()
+                    delay_sec = core.parse_sleep_delay(value)
+                    if delay_sec > 0:
+                        self.schedule_sleep(delay_sec)
+                    else:
+                        self.sleep_device()
                 return
             if kind in ("brightness_up", "brightness_down"):
                 current = int(self.data["settings"].get("brightness", 80))
@@ -2786,7 +2860,7 @@ class MiraBoxApp:
         # Group 2: Dispositivo
         g_dev = Adw.PreferencesGroup(
             title=tr("Dispositivo"),
-            description=tr("El HSV293S no dispone de pantalla táctil; el SDK no soporta actualización de firmware ni apagado temporizado."),
+            description=tr("El HSV293S no dispone de pantalla táctil; el SDK no soporta actualización de firmware."),
         )
         if self.device:
             fw = getattr(self.device, "firmware_version", None) or "—"
@@ -2853,6 +2927,47 @@ class MiraBoxApp:
         sleep_btn.connect("clicked", lambda *_a: self.sleep_device())
         sleep_row.add_suffix(sleep_btn)
         g_dev.add(sleep_row)
+
+        cur_timeout = max(0, int(settings.get("sleep_timeout_seconds", 0) or 0))
+        init_is_min = (cur_timeout > 0 and cur_timeout % 60 == 0)
+        init_val = (cur_timeout // 60) if init_is_min else cur_timeout
+
+        def _timeout_subtitle(secs):
+            if secs <= 0:
+                return tr("Desactivado (solo manual)")
+            return tr("Se apaga tras {t} sin actividad", t=core.format_sleep_duration(secs))
+
+        timer_row = Adw.ActionRow(
+            title=tr("Temporizador de reposo"),
+            subtitle=_timeout_subtitle(cur_timeout),
+        )
+        timer_controls = _box(horizontal=True, spacing=6)
+        timer_controls.set_valign(Gtk.Align.CENTER)
+
+        timer_adj = Gtk.Adjustment.new(float(init_val), 0, 999, 1, 10, 0)
+        timer_spin = Gtk.SpinButton(adjustment=timer_adj, climb_rate=1.0, digits=0)
+        timer_spin.set_width_chars(3)
+        timer_spin.set_valign(Gtk.Align.CENTER)
+
+        timer_unit = Gtk.DropDown.new_from_strings([tr("Seg"), tr("Min")])
+        timer_unit.set_selected(1 if init_is_min else 0)
+        timer_unit.set_valign(Gtk.Align.CENTER)
+
+        def on_timer_changed(*_a):
+            val = max(0, int(timer_spin.get_value()))
+            mult = 60 if timer_unit.get_selected() == 1 else 1
+            secs = min(86400, val * mult)
+            self.data["settings"]["sleep_timeout_seconds"] = secs
+            self._last_activity_ts = time.monotonic()
+            timer_row.set_subtitle(_timeout_subtitle(secs))
+            core.save_profile(self.data)
+
+        timer_spin.connect("value-changed", on_timer_changed)
+        timer_unit.connect("notify::selected", on_timer_changed)
+        timer_controls.append(timer_spin)
+        timer_controls.append(timer_unit)
+        timer_row.add_suffix(timer_controls)
+        g_dev.add(timer_row)
         page.add(g_dev)
 
         # Group 3: Apariencia de teclas
@@ -3492,6 +3607,13 @@ class MiraBoxApp:
     # close / shutdown
     # ------------------------------------------------------------------
     def _on_close(self, *_args):
+        self._cancel_sleep_timer(notify=False)
+        if self._idle_sleep_id is not None:
+            try:
+                GLib.source_remove(self._idle_sleep_id)
+            except Exception:
+                pass
+            self._idle_sleep_id = None
         for tid in list(self._pulse_timers.values()):
             try:
                 GLib.source_remove(tid)

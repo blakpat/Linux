@@ -40,7 +40,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "MiraBox Control"
 APP_ROOT = Path(__file__).resolve().parent
-APP_VERSION_FALLBACK = "0.6.17"
+APP_VERSION_FALLBACK = "0.6.18"
 GITHUB_REPO = "blakpat/Linux"
 RELEASE_TAG_PREFIX = "mirabox-control-v"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
@@ -207,6 +207,7 @@ VALUE_HINTS = {
     "scene": "Nombre de la escena destino",
     "folder": "Nombre de la carpeta",
     "back_scene": "Escena padre",
+    "sleep": "Temporizador opcional (ej. 30s, 5m, 1m 30s o vacío = ahora)",
     "sequence": "Usa «Editar pasos…» para configurar",
 }
 PRESET_ICONS = {
@@ -370,7 +371,74 @@ def blank_scene(name="Default"):
 
 
 def defaults():
-    return {"selected_scene": "Default", "scenes": {"Default": blank_scene()}, "settings": {"brightness": 80, "show_titles": True, "title_position": "Bottom", "font_size": 11, "start_on_login": False, "start_minimized": False, "auto_check_updates": True, "background_image": "", "show_boot_logo_on_close": True, "show_splash_animation": True, "language": "auto"}}
+    return {"selected_scene": "Default", "scenes": {"Default": blank_scene()}, "settings": {"brightness": 80, "show_titles": True, "title_position": "Bottom", "font_size": 11, "start_on_login": False, "start_minimized": False, "auto_check_updates": True, "background_image": "", "show_boot_logo_on_close": True, "show_splash_animation": True, "language": "auto", "sleep_timeout_seconds": 0}}
+
+
+def parse_sleep_delay(value):
+    """Parse a sleep delay string into non-negative seconds.
+
+    Accepts empty/'0' (immediate), plain seconds ('30'), unit suffixes
+    ('10s', '30 seg', '5m', '5 min', '1.5m', '1h', '1m 30s'), or clock
+    format ('02:30', '1:05:00'). Raises ValueError on invalid input.
+    """
+    raw = str(value or "").strip().lower()
+    if not raw:
+        return 0
+    if re.fullmatch(r"\d+(?:\.\d+)?", raw):
+        sec = float(raw)
+        if sec < 0:
+            raise ValueError("El temporizador no puede ser negativo.")
+        return min(86400, int(round(sec)))
+    if re.fullmatch(r"\d+:\d{1,2}(?::\d{1,2})?", raw):
+        parts = [int(p) for p in raw.split(":")]
+        if len(parts) == 2:
+            sec = parts[0] * 60 + parts[1]
+        else:
+            sec = parts[0] * 3600 + parts[1] * 60 + parts[2]
+        return min(86400, max(0, sec))
+    matches = list(re.finditer(r"(\d+(?:\.\d+)?)\s*(horas?|hrs?|h|minutos?|mins?|m|segundos?|segs?|secs?|s)", raw))
+    if not matches or "".join(m.group(0) for m in matches).replace(" ", "") != raw.replace(" ", ""):
+        raise ValueError(f"Tiempo no válido: «{value}». Usa ej. 30s, 5m, 1m 30s o 02:30.")
+    total = 0.0
+    for m in matches:
+        num = float(m.group(1))
+        unit = m.group(2)
+        if unit.startswith("h"):
+            total += num * 3600.0
+        elif unit.startswith("m"):
+            total += num * 60.0
+        else:
+            total += num
+    return min(86400, max(0, int(round(total))))
+
+
+def format_sleep_duration(seconds):
+    """Format a duration in seconds as a concise human label."""
+    sec = max(0, int(round(seconds)))
+    if sec == 0:
+        return "0 s"
+    h, rem = divmod(sec, 3600)
+    m, s = divmod(rem, 60)
+    parts = []
+    if h:
+        parts.append(f"{h} h")
+    if m:
+        parts.append(f"{m} min")
+    if s:
+        parts.append(f"{s} s")
+    return " ".join(parts)
+
+
+def format_countdown(seconds):
+    """Format remaining countdown seconds as 'M:SS' or 'H:MM:SS' or '30 s'."""
+    sec = max(0, int(round(seconds)))
+    if sec < 60:
+        return f"{sec} s"
+    h, rem = divmod(sec, 3600)
+    m, s = divmod(rem, 60)
+    if h:
+        return f"{h}:{m:02d}:{s:02d}"
+    return f"{m}:{s:02d}"
 
 
 def normalize(data):
