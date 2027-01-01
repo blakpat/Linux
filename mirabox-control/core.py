@@ -42,7 +42,7 @@ import widgets
 
 APP_NAME = "MiraBox Control"
 APP_ROOT = Path(__file__).resolve().parent
-APP_VERSION_FALLBACK = "0.6.24"
+APP_VERSION_FALLBACK = "0.6.25"
 DEVICE_IO_LOCK = threading.RLock()
 GITHUB_REPO = "blakpat/Linux"
 RELEASE_TAG_PREFIX = "mirabox-control-v"
@@ -1582,19 +1582,23 @@ class _PortalKeyboard:
         logging.info("RemoteDesktop portal session established")
         return bus, session_handle
 
-    def _notify_keysym(self, bus, session_handle, keysym, state):
-        _Gio, GLib = _get_gio_glib()
-        bus.call_sync(
+    def _notify_keysym(self, bus, session_handle, keysym, state, sync=True):
+        Gio, GLib = _get_gio_glib()
+        args = (
             "org.freedesktop.portal.Desktop",
             "/org/freedesktop/portal/desktop",
             "org.freedesktop.portal.RemoteDesktop",
             "NotifyKeyboardKeysym",
             GLib.Variant("(oa{sv}iu)", (session_handle, {}, int(keysym), int(state))),
             None,
-            _Gio.DBusCallFlags.NONE,
+            Gio.DBusCallFlags.NONE,
             3000,
             None,
         )
+        if sync:
+            bus.call_sync(*args)
+        else:
+            bus.call(*args, None, None)
 
     def _invalidate(self):
         self._session_handle = None
@@ -1624,12 +1628,13 @@ class _PortalKeyboard:
             for attempt in range(2):
                 try:
                     bus, session = self._ensure_session()
-                    for ch in text:
+                    # Sync on the first keystroke to detect stale sessions and trigger retry;
+                    # pipeline the rest asynchronously over the FIFO D-Bus socket for near-instant typing.
+                    for idx, ch in enumerate(text):
                         ks = _char_to_keysym(ch)
-                        self._notify_keysym(bus, session, ks, 1)
-                        time.sleep(0.008)
-                        self._notify_keysym(bus, session, ks, 0)
-                        time.sleep(0.008)
+                        self._notify_keysym(bus, session, ks, 1, sync=(idx == 0))
+                        self._notify_keysym(bus, session, ks, 0, sync=False)
+                    bus.flush_sync(None)
                     return
                 except RuntimeError:
                     self._invalidate()

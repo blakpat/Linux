@@ -51,6 +51,8 @@ DEVICE_LABEL = "MiraBox HSV293S"
 DEVICE_SUBTITLE = "VID 5548 / PID 6670"
 TEENA_URL = "https://space.mirabox.net/"
 GUIDE_URL = "https://mirabox.net/blogs/tutorial/beginner-s-guide-introduction-to-the-streamdock-software-interface"
+REPO_URL = f"https://github.com/{core.GITHUB_REPO}/tree/main/mirabox-control"
+TUTORIALS_DIR = core.APP_ROOT / "assets" / "tutorials"
 
 CATEGORIES = ["Todas", "Widgets", "Navegación", "Sistema", "Multimedia", "Dispositivo", "Docker", "OBS Studio", "Git", "GNOME"]
 CATEGORY_ICONS = {
@@ -448,6 +450,17 @@ row.combo popover.menu separator {
     background-color: rgba(255, 255, 255, 0.08);
     margin: 4px 6px;
 }
+.tutorial-gif-frame {
+    background-color: #14171c;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 14px;
+    padding: 4px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+}
+.tutorial-sidebar {
+    background-color: @sidebar_bg_color;
+    border-right: 1px solid alpha(@borders, 0.75);
+}
 .cat-chevron {
     transition: -gtk-icon-transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
     -gtk-icon-transform: rotate(0deg);
@@ -724,6 +737,86 @@ def _enable_combo_search(combo):
         combo.set_enable_search(True)
     except Exception:
         pass
+
+
+def _github_icon_widget(size=16):
+    p = core.ASSET_DIR / "github-symbolic.svg"
+    if p.is_file():
+        img = Gtk.Image.new_from_file(str(p))
+        img.set_pixel_size(size)
+        return img
+    img = Gtk.Image.new_from_icon_name("web-browser-symbolic")
+    img.set_pixel_size(size)
+    return img
+
+
+class AnimatedGifView:
+    """Zero-dependency GIF animator for GTK4 using Pillow frames + Gdk.MemoryTexture."""
+
+    def __init__(self, gif_path, width=560, height=290):
+        self.picture = Gtk.Picture()
+        self.picture.set_can_shrink(True)
+        self.picture.set_size_request(width, height)
+        self.picture.set_content_fit(Gtk.ContentFit.CONTAIN)
+        self._frames = []
+        self._durations = []
+        self._idx = 0
+        self._timer_id = None
+        self._playing = True
+        self._load(gif_path)
+
+    def _load(self, gif_path):
+        try:
+            from PIL import Image, ImageSequence
+            with Image.open(gif_path) as im:
+                for frame in ImageSequence.Iterator(im):
+                    rgba = frame.convert("RGBA")
+                    w, h = rgba.size
+                    raw = rgba.tobytes()
+                    tex = Gdk.MemoryTexture.new(
+                        w, h, Gdk.MemoryFormat.R8G8B8A8, GLib.Bytes.new(raw), w * 4
+                    )
+                    dur = int(frame.info.get("duration") or im.info.get("duration") or 700)
+                    self._frames.append(tex)
+                    self._durations.append(max(80, min(5000, dur)))
+            if self._frames:
+                self.picture.set_paintable(self._frames[0])
+        except Exception as exc:
+            logging.warning("Failed to load tutorial GIF %s: %s", gif_path, exc)
+
+    def start(self):
+        self.stop()
+        if len(self._frames) <= 1 or not self._playing:
+            return
+        self._schedule_next()
+
+    def _schedule_next(self):
+        delay = self._durations[self._idx]
+        def tick():
+            self._timer_id = None
+            if not self._playing or not self._frames:
+                return False
+            self._idx = (self._idx + 1) % len(self._frames)
+            self.picture.set_paintable(self._frames[self._idx])
+            self._schedule_next()
+            return False
+        self._timer_id = GLib.timeout_add(delay, tick)
+
+    def toggle(self):
+        self._playing = not self._playing
+        if self._playing:
+            self.start()
+        else:
+            self.stop()
+        return self._playing
+
+    def stop(self):
+        if self._timer_id is not None:
+            try:
+                GLib.source_remove(self._timer_id)
+            except Exception:
+                pass
+            self._timer_id = None
 
 
 def _icon_button(icon_name, tooltip, on_click, css_classes=None):
@@ -1232,6 +1325,13 @@ class MiraBoxApp:
         hb.pack_end(menu_btn)
 
         hb.pack_end(_icon_button("emblem-system-symbolic", tr("Ajustes"), self._open_settings))
+        hb.pack_end(_icon_button("help-contents-symbolic", tr("Manual y tutoriales"), self._open_tutorial_dialog))
+        gh_btn = Gtk.Button()
+        gh_btn.add_css_class("flat")
+        gh_btn.set_tooltip_text(tr("Ver repositorio en GitHub"))
+        gh_btn.set_child(_github_icon_widget(16))
+        gh_btn.connect("clicked", lambda *_a: webbrowser.open(REPO_URL))
+        hb.pack_end(gh_btn)
         hb.pack_end(_icon_button("view-refresh-symbolic", tr("Reconectar dispositivo"), self._on_reconnect))
         return hb
 
@@ -1258,8 +1358,19 @@ class MiraBoxApp:
             box.append(btn)
 
         add_item(tr("Presets populares…"), self._open_presets, "view-grid-symbolic")
+        add_item(tr("Manual y tutoriales…"), self._open_tutorial_dialog, "help-contents-symbolic")
         add_item(tr("Buscar actualizaciones"), lambda: self._start_update_check(manual=True), "software-update-available-symbolic")
         box.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        gh_row_btn = Gtk.Button()
+        gh_row_btn.add_css_class("flat")
+        gh_row = _box(horizontal=True, spacing=8)
+        gh_row.append(_github_icon_widget(16))
+        gh_lbl = _label(tr("GitHub (repositorio)"), xalign=0.0)
+        gh_lbl.set_hexpand(True)
+        gh_row.append(gh_lbl)
+        gh_row_btn.set_child(gh_row)
+        gh_row_btn.connect("clicked", lambda *_a: self._menu_action(pop, lambda: webbrowser.open(REPO_URL)))
+        box.append(gh_row_btn)
         add_item(tr("MiraBox Space (web)"), lambda: webbrowser.open(TEENA_URL), "web-browser-symbolic")
         add_item(tr("Guía de inicio (web)"), lambda: webbrowser.open(GUIDE_URL), "help-contents-symbolic")
         box.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
@@ -4775,6 +4886,257 @@ class MiraBoxApp:
     # ------------------------------------------------------------------
     # presets dialog (Adw.Dialog)
     # ------------------------------------------------------------------
+    def _open_tutorial_dialog(self, initial_id="sequence"):
+        dialog = Adw.Dialog()
+        dialog.set_title(tr("Manual y tutoriales"))
+        dialog.set_content_width(1060)
+        dialog.set_content_height(740)
+
+        tv = Adw.ToolbarView()
+        hb = Adw.HeaderBar()
+        hb.set_show_end_title_buttons(True)
+        hb.set_title_widget(Adw.WindowTitle(
+            title=tr("Manual y tutoriales"),
+            subtitle=tr("Guías interactivas con ejemplos animados"),
+        ))
+        gh_hdr = Gtk.Button()
+        gh_hdr.add_css_class("flat")
+        gh_hdr.set_tooltip_text(tr("Ver repositorio en GitHub"))
+        gh_hdr.set_child(_github_icon_widget(16))
+        gh_hdr.connect("clicked", lambda *_a: webbrowser.open(REPO_URL))
+        hb.pack_end(gh_hdr)
+        tv.add_top_bar(hb)
+
+        topics = [
+            {
+                "id": "sequence",
+                "title": tr("Secuencia de acciones"),
+                "icon": "view-list-symbolic",
+                "gif": "sequence.gif",
+                "intro": tr("Encadena varias acciones en una sola tecla: abrir programas, esperar un tiempo, pulsar atajos y escribir texto automáticamente."),
+                "steps": [
+                    (tr("1. Asigna «Secuencia de acciones»"), tr("Arrastra «Secuencia de acciones» desde Acciones → Sistema a cualquier tecla, o elígela en el desplegable Acción del inspector.")),
+                    (tr("2. Añade pasos en orden"), tr("Pulsa «Editar pasos…» y combina Abrir app, Comando, URL, Atajo, Texto o Esperar (ms) para dar tiempo a que cargue cada ventana.")),
+                    (tr("3. Reordena y prueba"), tr("Usa el botón ▶ de la cabecera del inspector para probar la secuencia completa antes de usarla en el dispositivo físico.")),
+                ],
+                "example": tr("Ejemplo «Empezar directo»:\napp:obs\ndelay:1500\nhotkey:ctrl+alt+r\ntext:¡Directo iniciado!"),
+                "tip": tr("Si una app tarda en abrirse, añade siempre un paso «Esperar» (1000–2500 ms) antes del atajo o texto."),
+                "cta": (tr("Crear secuencia en la tecla seleccionada"), lambda: (dialog.close(), self._assign_function("Sistema", "Secuencia de acciones", "sequence"))),
+            },
+            {
+                "id": "widgets",
+                "title": tr("Widgets y alertas"),
+                "icon": "preferences-system-time-symbolic",
+                "gif": "widgets.gif",
+                "intro": tr("Muestra información en vivo (reloj, CPU, RAM, temperatura, batería de periféricos Bluetooth/USB, clima, micrófono, Docker, red/VPN o comando propio) tanto en la barra lateral como en cualquier tecla."),
+                "steps": [
+                    (tr("1. Arrastra desde Acciones → Widgets"), tr("Suelta un widget sobre una tecla (1–15) o en uno de los 3 slots de la barra lateral (16–18).")),
+                    (tr("2. Mueve o intercambia libremente"), tr("Arrastra widgets entre teclas, dentro de la barra lateral o entre teclas y barra lateral.")),
+                    (tr("3. Configura alertas y desencadenantes"), tr("Haz clic en el slot (o en «Configurar widget…») para activar semáforo, parpadeo carmesí, notificación, despertar del reposo o comando.")),
+                ],
+                "example": tr("Alertas recomendadas:\n  • Temperatura ≥ 80°C → Parpadeo + notificación\n  • Batería periférico ≤ 20% → Semáforo + alerta\n  • Micrófono silenciado → Rojo constante"),
+                "tip": tr("Las alertas usan histéresis: notifican y despiertan el MiraBox una sola vez al cruzar el umbral y se rearman al recuperarse."),
+                "cta": (tr("Ver Widgets en Acciones"), lambda: (dialog.close(), self.category_dropdown.set_selected(CATEGORIES.index("Widgets")) if "Widgets" in CATEGORIES else None)),
+            },
+            {
+                "id": "scenes",
+                "title": tr("Escenas y páginas"),
+                "icon": "view-grid-symbolic",
+                "gif": "scenes.gif",
+                "intro": tr("Organiza tus teclas por aplicación o tarea con múltiples páginas por escena y navegación en un clic."),
+                "steps": [
+                    (tr("1. Crea escenas y páginas"), tr("Usa «+» en la barra izquierda para crear escenas y «+» en la cabecera del deck para añadir páginas.")),
+                    (tr("2. Usa el desplegable «Escena padre»"), tr("En acciones «Cambiar escena», «Volver atrás» o «Carpeta», elige directamente la escena desde el desplegable (sin escribir).")),
+                    (tr("3. Importa o exporta perfiles"), tr("Compatible con copias .json (Linux) y .SDProfile (StreamDock de Windows/macOS).")),
+                ],
+                "example": tr("Cambio automático:\n  Abre «Cambio automático» abajo a la izquierda y vincula una escena al nombre del proceso (ej. obs, discord)."),
+                "tip": tr("En escenas de 1 sola página los botones < y > aparecen desactivados; añade una segunda página para habilitarlos."),
+                "cta": None,
+            },
+            {
+                "id": "shortcuts",
+                "title": tr("Atajos, texto y reposo"),
+                "icon": "input-keyboard-symbolic",
+                "gif": "shortcuts.gif",
+                "intro": tr("Configura atajos, escritura rápida en Wayland/X11 y ahorro de pantalla automático."),
+                "steps": [
+                    (tr("1. Permiso de teclado en Wayland"), tr("La primera vez que usas Texto o un Atajo sin D-Bus directo, GNOME pide permiso de escritorio remoto. El token se guarda en portal-token.txt y no vuelve a preguntar.")),
+                    (tr("2. Escritura rápida"), tr("El texto se envía en pipeline asíncrono D-Bus para escribir casi al instante sin modificar tu portapapeles.")),
+                    (tr("3. Reposo y bandeja del sistema"), tr("En Ajustes → Dispositivo define el temporizador de reposo (seg/min). Al pulsar cualquier tecla física se enciende la pantalla. Al cerrar la ventana sigue en la bandeja.")),
+                ],
+                "example": tr("Consejo para comandos de terminal:\n  Si quieres lanzar un script o comando bash sin escribirlo, usa la acción «Ejecutar comando / script» en vez de «Texto»."),
+                "tip": tr("Pulsa «Salir» en el icono de la bandeja o en el menú principal para cerrar la app por completo y restaurar tu logo de arranque."),
+                "cta": None,
+            },
+            {
+                "id": "hardware",
+                "title": tr("Hardware y soporte"),
+                "icon": "input-gaming-symbolic",
+                "gif": None,
+                "intro": tr("MiraBox Control detecta automáticamente la familia de 15 teclas del SDK oficial StreamDock y adapta el bisel según el modelo conectado."),
+                "steps": [
+                    ("MiraBox HSV293S / Stream Dock 293S (5548:6670)", tr("✅ Probado en hardware real · 15 teclas + 3 LCD laterales (80×80).")),
+                    ("293sV3 (6603:1014)", tr("🧪 Experimental · 15 teclas + 3 LCD laterales (96×96).")),
+                    ("293 / 293V3 / M18", tr("🧪 Experimental · 15 teclas sin barra lateral (el bisel se adapta automáticamente).")),
+                ],
+                "example": tr("Repositorio: {repo}\nReleases: {releases}", repo=REPO_URL, releases=core.RELEASES_URL),
+                "tip": tr("¿Tienes otro modelo o encontraste un fallo? Abre un issue en GitHub indicando tu VID:PID (lsusb)."),
+                "cta": (tr("Abrir repositorio en GitHub"), lambda: webbrowser.open(REPO_URL)),
+            },
+        ]
+
+        active_anim = {"obj": None}
+
+        root_split = _box(horizontal=True, spacing=0)
+
+        nav_list = Gtk.ListBox()
+        nav_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        nav_list.add_css_class("navigation-sidebar")
+        nav_list.add_css_class("tutorial-sidebar")
+        nav_list.set_size_request(230, -1)
+
+        nav_rows = []
+        for t in topics:
+            row = Gtk.ListBoxRow()
+            rbox = _box(horizontal=True, spacing=10)
+            rbox.set_margin_top(9)
+            rbox.set_margin_bottom(9)
+            rbox.set_margin_start(10)
+            rbox.set_margin_end(10)
+            ico = Gtk.Image.new_from_icon_name(t["icon"])
+            ico.set_pixel_size(16)
+            rbox.append(ico)
+            lbl = _label(t["title"], xalign=0.0)
+            lbl.set_ellipsize(3)
+            lbl.set_hexpand(True)
+            rbox.append(lbl)
+            row.set_child(rbox)
+            nav_list.append(row)
+            nav_rows.append(row)
+
+        content_scroll = Gtk.ScrolledWindow()
+        content_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        content_scroll.set_hexpand(True)
+        content_scroll.set_vexpand(True)
+
+        content_box = _box(spacing=14)
+        content_box.set_margin_top(18)
+        content_box.set_margin_bottom(22)
+        content_box.set_margin_start(22)
+        content_box.set_margin_end(22)
+        content_scroll.set_child(content_box)
+
+        def stop_anim():
+            if active_anim["obj"] is not None:
+                active_anim["obj"].stop()
+                active_anim["obj"] = None
+
+        def reset_scroll():
+            vadj = content_scroll.get_vadjustment()
+            if vadj is not None:
+                vadj.set_value(0.0)
+            return False
+
+        def render_topic(topic):
+            stop_anim()
+            reset_scroll()
+            _clear_box(content_box)
+
+            content_box.append(_label(topic["title"], cls="title-2", xalign=0.0))
+            intro = _label(topic["intro"], cls="dim-label", xalign=0.0)
+            intro.set_wrap(True)
+            content_box.append(intro)
+
+            if topic.get("gif"):
+                gpath = TUTORIALS_DIR / topic["gif"]
+                if gpath.is_file():
+                    gif_frame = _box()
+                    gif_frame.add_css_class("tutorial-gif-frame")
+                    gif_frame.set_halign(Gtk.Align.CENTER)
+                    anim = AnimatedGifView(gpath, width=700, height=428)
+                    gif_frame.append(anim.picture)
+                    content_box.append(gif_frame)
+                    anim.start()
+                    active_anim["obj"] = anim
+
+                    ctrl_bar = _box(horizontal=True, spacing=8)
+                    ctrl_bar.set_halign(Gtk.Align.CENTER)
+                    play_btn = Gtk.Button(label=tr("Pausar animación"))
+                    play_btn.add_css_class("flat")
+                    def on_toggle(*_a, a_ref=anim, b_ref=play_btn):
+                        playing = a_ref.toggle()
+                        b_ref.set_label(tr("Pausar animación") if playing else tr("Reproducir animación"))
+                    play_btn.connect("clicked", on_toggle)
+                    ctrl_bar.append(play_btn)
+                    content_box.append(ctrl_bar)
+
+            # Steps card
+            steps_group = Adw.PreferencesGroup(title=tr("Cómo funciona"))
+            for stitle, sdesc in topic["steps"]:
+                row = Adw.ActionRow(title=stitle, subtitle=sdesc)
+                row.set_subtitle_lines(0)
+                steps_group.add(row)
+            content_box.append(steps_group)
+
+            # Practical example card
+            ex_group = Adw.PreferencesGroup(title=tr("Ejemplo práctico"))
+            ex_box = _box(spacing=6)
+            ex_box.add_css_class("card")
+            ex_box.set_margin_top(2)
+            ex_lbl = _label(topic["example"], xalign=0.0)
+            ex_lbl.set_wrap(True)
+            ex_lbl.set_selectable(True)
+            ex_lbl.set_margin_top(12)
+            ex_lbl.set_margin_bottom(12)
+            ex_lbl.set_margin_start(14)
+            ex_lbl.set_margin_end(14)
+            ex_lbl.add_css_class("monospace")
+            ex_box.append(ex_lbl)
+            ex_group.add(ex_box)
+            content_box.append(ex_group)
+
+            # Tip row
+            tip_lbl = _label(f"💡 {tr('Consejo')}: {topic['tip']}", cls="caption dim-label", xalign=0.0)
+            tip_lbl.set_wrap(True)
+            content_box.append(tip_lbl)
+
+            if topic.get("cta"):
+                cta_lbl, cta_fn = topic["cta"]
+                cta_row = _box(horizontal=True, spacing=10)
+                cta_btn = Gtk.Button(label=cta_lbl)
+                cta_btn.add_css_class("suggested-action")
+                cta_btn.add_css_class("pill")
+                cta_btn.connect("clicked", lambda *_a: cta_fn())
+                cta_row.append(cta_btn)
+                if topic["id"] == "hardware":
+                    rel_btn = Gtk.Button(label=tr("Ver Releases"))
+                    rel_btn.add_css_class("pill")
+                    rel_btn.connect("clicked", lambda *_a: webbrowser.open(core.RELEASES_URL))
+                    cta_row.append(rel_btn)
+                content_box.append(cta_row)
+            GLib.idle_add(reset_scroll)
+
+        def on_row_selected(_lb, row):
+            if row is None:
+                return
+            try:
+                idx = nav_rows.index(row)
+            except ValueError:
+                return
+            render_topic(topics[idx])
+
+        nav_list.connect("row-selected", on_row_selected)
+        dialog.connect("closed", lambda *_a: stop_anim())
+
+        root_split.append(nav_list)
+        root_split.append(content_scroll)
+        tv.set_content(root_split)
+        dialog.set_child(tv)
+
+        start_idx = next((i for i, t in enumerate(topics) if t["id"] == initial_id), 0)
+        nav_list.select_row(nav_rows[start_idx])
+        dialog.present(self.win)
+
     def _open_presets(self):
         dialog = Adw.Dialog()
         dialog.set_title(tr("Presets populares"))
