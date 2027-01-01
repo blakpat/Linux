@@ -5,16 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Linux Apps &amp; Automation — blakpat</title>
   <meta name="description" content="Open-source native Linux desktop apps, utilities, and endpoint automation tools for Ubuntu and Pop!_OS: MiraBox Control, MeetNote, SnapText, Mouse Jiggler, Tabby Homepage Pro, and Entra ID via Himmelblau." />
-  <link rel="icon" type="image/svg+xml" href="mirabox-control/assets/mirabox-control.svg" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="Linux Apps &amp; Automation — blakpat" />
-  <meta property="og:description" content="Native GTK4/Libadwaita desktop apps, utilities, and automation scripts for Ubuntu &amp; Linux." />
-  <meta property="og:image" content="https://blakpat.github.io/Linux/mirabox-control/assets/preview-main.png" />
+  <meta property="og:title" content="blakpat / Linux — Apps &amp; Automation" />
+  <meta property="og:description" content="Six open-source tools for Ubuntu and Pop!_OS: GTK4 desktop apps, Wayland OCR, offline transcription, tray utilities, and Entra ID automation." />
   <meta property="og:url" content="https://blakpat.github.io/Linux/" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=2" />
 </head>
 <body>
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -29,8 +27,8 @@
       </a>
 
       <nav class="nav" aria-label="Primary">
+        <a href="#catalog" data-i18n="nav_catalog">Projects</a>
         <a href="mirabox-control/">MiraBox Control</a>
-        <a href="#projects" data-i18n="nav_projects">All projects</a>
         <a href="https://github.com/blakpat/Linux/releases" target="_blank" rel="noopener">Releases</a>
       </nav>
 
@@ -51,156 +49,208 @@
 
   <main id="top">
     <div class="container">
-      <section class="hub-hero">
-        <a class="release-pill" href="https://github.com/blakpat/Linux" target="_blank" rel="noopener">
-          <span class="status-dot"></span>
-          <span data-i18n="hub_pill">6 open-source Linux projects</span>
-        </a>
-        <h1 data-i18n="hub_title">Native desktop apps &amp; automation for Linux.</h1>
-        <p data-i18n="hub_sub">
-          Practical, lightweight open-source tools built for Ubuntu and Pop!_OS — from GTK4 + Libadwaita desktop apps to endpoint administration scripts.
-        </p>
-      </section>
-
-      <!-- Featured project with its own dedicated page -->
-      <section class="featured-card" aria-label="Featured project">
-        <div>
-          <div class="featured-eyebrow">
-            <img src="mirabox-control/assets/mirabox-control.svg" alt="" width="20" height="20" />
-            <span data-i18n="feat_badge">Featured · Dedicated site</span>
+      <section class="hub-header-bar">
+        <div class="hub-intro">
+          <div class="hub-eyebrow">
+            <span class="status-dot"></span>
+            <span>github.com/blakpat/Linux</span>
           </div>
-          <h2>MiraBox Control</h2>
-          <p data-i18n="feat_desc">
-            Native GTK4 + Libadwaita 1.5 controller for the MiraBox HSV293S / Stream Dock 293S (5548:6670) on Ubuntu 24.04 (Wayland &amp; X11). Scenes, drag-and-drop move/swap, .SDProfile import/export, sleep timer, EN/ES UI, and GitHub Releases auto-updater.
+          <h1 data-i18n="hub_title">Open-source tools built for Linux.</h1>
+          <p data-i18n="hub_sub">
+            Native GTK4 desktop apps, daily productivity utilities, and Ubuntu administration scripts — lightweight, local-first, and documented in English and Spanish.
           </p>
-          <div class="hero-ctas" style="margin-bottom:0;">
-            <a class="btn btn-primary" href="mirabox-control/" data-i18n="feat_open">Open project page →</a>
-            <a class="btn btn-secondary" id="feat-deb-btn" href="https://github.com/blakpat/Linux/releases" target="_blank" rel="noopener" data-i18n="feat_dl">Download .deb</a>
+        </div>
+
+        <div class="hub-stats">
+          <div class="hub-stat">
+            <strong>6</strong>
+            <span data-i18n="stat_projects">Projects</span>
+          </div>
+          <div class="hub-stat">
+            <strong>GTK4</strong>
+            <span data-i18n="stat_stack">Native stack</span>
+          </div>
+          <div class="hub-stat">
+            <strong>EN / ES</strong>
+            <span data-i18n="stat_docs">Docs &amp; UI</span>
           </div>
         </div>
-        <figure class="featured-media">
-          <img src="mirabox-control/assets/preview-main.png" alt="MiraBox Control screenshot" />
-        </figure>
       </section>
 
-      <!-- Other 5 projects -->
-      <section class="section" id="projects" style="padding-top:16px;">
-        <div class="section-head">
-          <h2 data-i18n="grid_title">More tools in this repository</h2>
-          <p data-i18n="grid_sub">Every project ships with documentation in English and Spanish.</p>
+      <section id="catalog">
+        <div class="hub-controls">
+          <div class="filter-pills" role="group" aria-label="Filter projects">
+            <button type="button" class="filter-pill active" data-filter="all" data-i18n="flt_all">All</button>
+            <button type="button" class="filter-pill" data-filter="desktop" data-i18n="flt_desktop">Desktop apps</button>
+            <button type="button" class="filter-pill" data-filter="utility" data-i18n="flt_utility">Utilities</button>
+            <button type="button" class="filter-pill" data-filter="sysadmin" data-i18n="flt_sysadmin">SysAdmin</button>
+          </div>
+          <span class="hub-count" id="hub-count">6 / 6</span>
         </div>
 
-        <div class="projects-grid">
-          <article class="project-card">
-            <div class="project-thumb">
+        <div class="apps-grid">
+          <!-- 1. MiraBox Control -->
+          <article class="app-card" data-category="desktop">
+            <div class="app-media">
+              <img src="mirabox-control/assets/preview-main.png" alt="MiraBox Control preview" />
+              <span class="app-ver" data-rel-prefix="mirabox-control"></span>
+            </div>
+            <div class="app-body">
+              <div class="app-head">
+                <span class="app-icon"><img src="mirabox-control/assets/mirabox-control.svg" alt="" /></span>
+                <span class="app-name">MiraBox Control</span>
+                <span class="app-cat" data-i18n="cat_desktop">Desktop</span>
+              </div>
+              <p class="app-desc" data-i18n="d_mirabox">Native GTK4 controller for MiraBox HSV293S / Stream Dock 293S (15 keys). Scenes, drag-and-drop move/swap, .SDProfile import/export, sleep timer &amp; auto-updater.</p>
+              <div class="app-cmd">
+                <code>sudo apt install ./mirabox-control_*.deb</code>
+                <button type="button" data-copy="sudo apt install ./mirabox-control_*.deb" data-i18n="copy">Copy</button>
+              </div>
+              <div class="app-footer">
+                <div class="links-group">
+                  <a href="mirabox-control/" data-i18n="open_site">Site →</a>
+                  <a class="subtle" href="https://github.com/blakpat/Linux/tree/main/mirabox-control" target="_blank" rel="noopener">Repo</a>
+                </div>
+                <span class="license-pill">MIT</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- 2. MeetNote -->
+          <article class="app-card" data-category="desktop">
+            <div class="app-media">
               <img src="assets/hub/meetnote.png" alt="MeetNote preview" />
+              <span class="app-ver" data-rel-prefix="meetnote"></span>
             </div>
-            <div class="project-body">
-              <div class="project-head">
-                <span class="project-title">
-                  <img src="assets/hub/meetnote.svg" alt="" width="20" height="20" />
-                  MeetNote
-                </span>
+            <div class="app-body">
+              <div class="app-head">
+                <span class="app-icon"><img src="assets/hub/meetnote.svg" alt="" /></span>
+                <span class="app-name">MeetNote</span>
+                <span class="app-cat" data-i18n="cat_desktop">Desktop</span>
               </div>
-              <p data-i18n="p_meetnote">Dual-track meeting recorder (microphone + system audio) with live VU meters, speaker attribution, and 100% offline transcription via faster-whisper.</p>
-              <div class="project-tags">
-                <span class="tag">GTK4</span>
-                <span class="tag">Whisper</span>
-                <span class="tag">MIT</span>
+              <p class="app-desc" data-i18n="d_meetnote">Dual-track meeting recorder (mic + system audio) with live VU meters, speaker attribution, SQLite library, and 100% offline faster-whisper transcription.</p>
+              <div class="app-cmd">
+                <code>cd meetnote &amp;&amp; ./install.sh</code>
+                <button type="button" data-copy="cd meetnote && ./install.sh" data-i18n="copy">Copy</button>
               </div>
-              <div class="project-links">
-                <a href="https://github.com/blakpat/Linux/tree/main/meetnote" target="_blank" rel="noopener" data-i18n="view_docs">View project →</a>
-                <span class="rel-tag" data-rel-prefix="meetnote"></span>
+              <div class="app-footer">
+                <div class="links-group">
+                  <a href="https://github.com/blakpat/Linux/tree/main/meetnote" target="_blank" rel="noopener" data-i18n="open_repo">GitHub →</a>
+                  <a class="subtle" href="https://github.com/blakpat/Linux/releases" target="_blank" rel="noopener">Releases</a>
+                </div>
+                <span class="license-pill">MIT</span>
               </div>
             </div>
           </article>
 
-          <article class="project-card">
-            <div class="project-thumb">
+          <!-- 3. SnapText -->
+          <article class="app-card" data-category="desktop">
+            <div class="app-media">
               <img src="assets/hub/snaptext.png" alt="SnapText preview" />
+              <span class="app-ver" data-rel-prefix="snaptext"></span>
             </div>
-            <div class="project-body">
-              <div class="project-head">
-                <span class="project-title">
-                  <img src="assets/hub/snaptext.svg" alt="" width="20" height="20" />
-                  SnapText
-                </span>
+            <div class="app-body">
+              <div class="app-head">
+                <span class="app-icon"><img src="assets/hub/snaptext.svg" alt="" /></span>
+                <span class="app-name">SnapText</span>
+                <span class="app-cat" data-i18n="cat_desktop">Desktop</span>
               </div>
-              <p data-i18n="p_snaptext">Wayland-native screen capture OCR using RapidOCR offline. Auto-copies extracted text, keeps a searchable SQLite history, and registers GNOME global shortcuts.</p>
-              <div class="project-tags">
-                <span class="tag">GTK4</span>
-                <span class="tag">RapidOCR</span>
-                <span class="tag">MIT</span>
+              <p class="app-desc" data-i18n="d_snaptext">Wayland-native screen capture OCR powered by RapidOCR offline. Auto-copies text, saves searchable history, and lets you record a GNOME global shortcut.</p>
+              <div class="app-cmd">
+                <code>cd snaptext &amp;&amp; ./install.sh</code>
+                <button type="button" data-copy="cd snaptext && ./install.sh" data-i18n="copy">Copy</button>
               </div>
-              <div class="project-links">
-                <a href="https://github.com/blakpat/Linux/tree/main/snaptext" target="_blank" rel="noopener" data-i18n="view_docs">View project →</a>
-                <span class="rel-tag" data-rel-prefix="snaptext"></span>
+              <div class="app-footer">
+                <div class="links-group">
+                  <a href="https://github.com/blakpat/Linux/tree/main/snaptext" target="_blank" rel="noopener" data-i18n="open_repo">GitHub →</a>
+                  <a class="subtle" href="https://github.com/blakpat/Linux/releases" target="_blank" rel="noopener">Releases</a>
+                </div>
+                <span class="license-pill">MIT</span>
               </div>
             </div>
           </article>
 
-          <article class="project-card">
-            <div class="project-thumb">
+          <!-- 4. Tabby Homepage Pro -->
+          <article class="app-card" data-category="utility">
+            <div class="app-media">
               <img src="assets/hub/tabby.png" alt="Tabby Connection Homepage Pro preview" />
+              <span class="app-ver" data-rel-prefix="tabby"></span>
             </div>
-            <div class="project-body">
-              <div class="project-head">
-                <span class="project-title">Tabby Homepage Pro</span>
-              </div>
-              <p data-i18n="p_tabby">Enhanced start dashboard plugin for Tabby Terminal with collapsible categories, custom colors, visibility toggles, multi-language UI, and 1-click privacy blur.</p>
-              <div class="project-tags">
-                <span class="tag">Tabby</span>
-                <span class="tag">i18n</span>
-                <span class="tag">AGPL-3.0</span>
-              </div>
-              <div class="project-links">
-                <a href="https://github.com/blakpat/Linux/tree/main/tabby-connection-homepage-pro" target="_blank" rel="noopener" data-i18n="view_docs">View project →</a>
-                <span class="rel-tag" data-rel-prefix="tabby"></span>
-              </div>
-            </div>
-          </article>
-
-          <article class="project-card">
-            <div class="project-thumb contain">
-              <img src="assets/hub/mouse-jiggler.png" alt="Mouse Jiggler tray menu preview" />
-            </div>
-            <div class="project-body">
-              <div class="project-head">
-                <span class="project-title">
-                  <img src="assets/hub/mouse-jiggler.svg" alt="" width="20" height="20" />
-                  Mouse Jiggler
+            <div class="app-body">
+              <div class="app-head">
+                <span class="app-icon" style="color:#78aeed;">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
                 </span>
+                <span class="app-name">Tabby Homepage Pro</span>
+                <span class="app-cat" data-i18n="cat_utility">Utility</span>
               </div>
-              <p data-i18n="p_jiggler">Lightweight AppIndicator tray tool and optional floating pill widget with imperceptible 1px micro-movements, smart idle detection, CLI flags, and autostart.</p>
-              <div class="project-tags">
-                <span class="tag">AppIndicator</span>
-                <span class="tag">X11</span>
-                <span class="tag">MIT</span>
+              <p class="app-desc" data-i18n="d_tabby">Enhanced start dashboard plugin for Tabby Terminal with collapsible categories, custom colors, visibility toggles, multi-language UI, and 1-click privacy blur.</p>
+              <div class="app-cmd">
+                <code>cd tabby-connection-homepage-pro &amp;&amp; ./install.sh</code>
+                <button type="button" data-copy="cd tabby-connection-homepage-pro && ./install.sh" data-i18n="copy">Copy</button>
               </div>
-              <div class="project-links">
-                <a href="https://github.com/blakpat/Linux/tree/main/mouse-jiggler" target="_blank" rel="noopener" data-i18n="view_docs">View project →</a>
-                <span class="rel-tag" data-rel-prefix="mouse-jiggler"></span>
+              <div class="app-footer">
+                <div class="links-group">
+                  <a href="https://github.com/blakpat/Linux/tree/main/tabby-connection-homepage-pro" target="_blank" rel="noopener" data-i18n="open_repo">GitHub →</a>
+                  <a class="subtle" href="https://github.com/blakpat/Linux/releases" target="_blank" rel="noopener">Releases</a>
+                </div>
+                <span class="license-pill">AGPL-3.0</span>
               </div>
             </div>
           </article>
 
-          <article class="project-card">
-            <div class="project-thumb">
-              <img src="assets/hub/himmelblau.png" alt="Entra ID Himmelblau login QR preview" />
+          <!-- 5. Mouse Jiggler -->
+          <article class="app-card" data-category="utility">
+            <div class="app-media contain">
+              <img src="assets/hub/mouse-jiggler.png" alt="Mouse Jiggler tray menu preview" />
+              <span class="app-ver" data-rel-prefix="mouse-jiggler"></span>
             </div>
-            <div class="project-body">
-              <div class="project-head">
-                <span class="project-title">Entra ID · Himmelblau</span>
+            <div class="app-body">
+              <div class="app-head">
+                <span class="app-icon"><img src="assets/hub/mouse-jiggler.svg" alt="" /></span>
+                <span class="app-name">Mouse Jiggler</span>
+                <span class="app-cat" data-i18n="cat_utility">Utility</span>
               </div>
-              <p data-i18n="p_himmelblau">Automated TUI and unattended (--auto) integration to join Ubuntu 22.04 / 24.04 / 25.10 workstations to Microsoft Entra ID with TPM 2.0 + PIN login.</p>
-              <div class="project-tags">
-                <span class="tag">Entra ID</span>
-                <span class="tag">TPM 2.0</span>
-                <span class="tag">MIT</span>
+              <p class="app-desc" data-i18n="d_jiggler">Lightweight AppIndicator tray tool &amp; floating pill widget with 1px micro-movements, smart idle detection, CLI flags, and autostart for Pop!_OS &amp; Ubuntu.</p>
+              <div class="app-cmd">
+                <code>cd mouse-jiggler &amp;&amp; ./install.sh</code>
+                <button type="button" data-copy="cd mouse-jiggler && ./install.sh" data-i18n="copy">Copy</button>
               </div>
-              <div class="project-links">
-                <a href="https://github.com/blakpat/Linux/tree/main/entra-id-himmelblau" target="_blank" rel="noopener" data-i18n="view_docs">View project →</a>
-                <span class="rel-tag" data-rel-prefix="himmelblau"></span>
+              <div class="app-footer">
+                <div class="links-group">
+                  <a href="https://github.com/blakpat/Linux/tree/main/mouse-jiggler" target="_blank" rel="noopener" data-i18n="open_repo">GitHub →</a>
+                  <a class="subtle" href="https://github.com/blakpat/Linux/releases" target="_blank" rel="noopener">Releases</a>
+                </div>
+                <span class="license-pill">MIT</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- 6. Entra ID via Himmelblau -->
+          <article class="app-card" data-category="sysadmin">
+            <div class="app-media">
+              <img src="assets/hub/himmelblau.png" alt="Entra ID Himmelblau login QR preview" />
+              <span class="app-ver" data-rel-prefix="himmelblau"></span>
+            </div>
+            <div class="app-body">
+              <div class="app-head">
+                <span class="app-icon" style="color:#57e389;">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                </span>
+                <span class="app-name">Entra ID · Himmelblau</span>
+                <span class="app-cat" data-i18n="cat_sysadmin">SysAdmin</span>
+              </div>
+              <p class="app-desc" data-i18n="d_himmelblau">Interactive TUI and unattended (--auto) suite to join Ubuntu 22.04 / 24.04 / 25.10 workstations to Microsoft Entra ID with Windows Hello TPM 2.0 + PIN.</p>
+              <div class="app-cmd">
+                <code>sudo ./setup_himmelblau.sh</code>
+                <button type="button" data-copy="sudo ./setup_himmelblau.sh" data-i18n="copy">Copy</button>
+              </div>
+              <div class="app-footer">
+                <div class="links-group">
+                  <a href="https://github.com/blakpat/Linux/tree/main/entra-id-himmelblau" target="_blank" rel="noopener" data-i18n="open_repo">GitHub →</a>
+                  <a class="subtle" href="https://github.com/blakpat/Linux/releases" target="_blank" rel="noopener">Releases</a>
+                </div>
+                <span class="license-pill">MIT</span>
               </div>
             </div>
           </article>
@@ -214,7 +264,7 @@
       <div class="footer-brand">
         <span>blakpat / Linux</span>
         <span class="sep">·</span>
-        <span data-i18n="footer_license">Open Source</span>
+        <span data-i18n="footer_open">Open Source</span>
       </div>
       <div class="footer-links">
         <a href="mirabox-control/">MiraBox Control</a>
@@ -225,6 +275,6 @@
     </div>
   </footer>
 
-  <script src="hub.js"></script>
+  <script src="hub.js?v=2"></script>
 </body>
 </html>
