@@ -542,7 +542,8 @@ def _label(text, cls=None, xalign=None):
 def _icon_button(icon_name, tooltip, on_click, css_classes=None):
     btn = Gtk.Button.new_from_icon_name(icon_name)
     btn.set_tooltip_text(tooltip)
-    for c in (css_classes or ["flat"]):
+    classes = ["flat"] if css_classes is None else css_classes
+    for c in classes:
         btn.add_css_class(c)
     btn.connect("clicked", lambda *_a: on_click())
     return btn
@@ -754,6 +755,7 @@ class MiraBoxApp:
         self.app = app
         self.events = queue.Queue()
         self.tracker = core.KeyEventTracker(debounce=0.25)
+        self._wake_tracker = core.KeyEventTracker(debounce=0.15)
         self.data = core.load_profile()
         i18n.set_language(self.data["settings"].get("language", "auto"))
         self.selected_key = 1
@@ -778,6 +780,9 @@ class MiraBoxApp:
         self._side_poll_event = threading.Event()
         self._side_poll_force_weather = False
         self._side_poll_lock = threading.Lock()
+        self._side_upload_lock = threading.Lock()
+        self._pending_side_uploads = {}
+        self._side_upload_active = False
         self._scene_rows = []
         self._scene_row_names = []
         self.visible_functions = []
@@ -1487,11 +1492,30 @@ class MiraBoxApp:
             except Exception as exc:
                 logging.warning("Side widget %s render error: %s", slot, exc)
         if changed_uploads:
-            dev = self.device
-            def push():
-                for s, p in changed_uploads:
-                    core.upload_side_widget(dev, s, p)
-            threading.Thread(target=push, daemon=True).start()
+            self._queue_side_uploads(changed_uploads)
+
+    def _queue_side_uploads(self, items):
+        with self._side_upload_lock:
+            for s, p in items:
+                self._pending_side_uploads[s] = p
+            if self._side_upload_active:
+                return
+            self._side_upload_active = True
+
+        def drain():
+            while True:
+                with self._side_upload_lock:
+                    if not self._pending_side_uploads or not self._running or self._asleep:
+                        self._pending_side_uploads.clear()
+                        self._side_upload_active = False
+                        return
+                    batch = list(self._pending_side_uploads.items())
+                    self._pending_side_uploads.clear()
+                dev = self.device
+                if dev is not None:
+                    core.upload_side_widgets(dev, batch)
+
+        threading.Thread(target=drain, daemon=True).start()
 
     def _open_side_widget_dialog(self, slot):
         cfg_map = self._get_side_widgets_cfg()
@@ -2384,21 +2408,28 @@ class MiraBoxApp:
             return
         name = self._scene_row_names[idx]
         if name != self.data["selected_scene"]:
+            self._last_activity_ts = time.monotonic()
             self.data["selected_scene"] = name
             core.save_profile(self.data)
             self._refresh_all()
 
     def _refresh_page_pills(self):
         _clear_box(self.page_pills)
-        for idx, _page in enumerate(self.scene["pages"]):
+        pages = self.scene["pages"]
+        for idx, _page in enumerate(pages):
             btn = Gtk.Button(label=str(idx + 1))
             btn.set_tooltip_text(f"Ir a página {idx + 1}")
             if idx == self.scene["page"]:
                 btn.add_css_class("suggested-action")
             btn.connect("clicked", lambda *_a, n=idx: self._goto_page(n))
             self.page_pills.append(btn)
+        multi = len(pages) > 1
+        if getattr(self, "prev_page", None) is not None:
+            self.prev_page.set_sensitive(multi)
+        if getattr(self, "next_page", None) is not None:
+            self.next_page.set_sensitive(multi)
         if getattr(self, "delete_page_btn", None) is not None:
-            self.delete_page_btn.set_sensitive(len(self.scene["pages"]) > 1)
+            self.delete_page_btn.set_sensitive(multi)
 
     def _refresh_keys(self):
         for i, tile in self.tiles.items():
@@ -2567,11 +2598,12 @@ class MiraBoxApp:
         """Turn off the LCD backlight while keeping the HID reader active so any tap wakes it."""
         self._cancel_sleep_timer(notify=False)
         self._asleep = True
-        if self.device is not None:
-            try:
-                self.device.set_brightness(0)
-            except Exception as exc:
-                logging.warning("Failed to enter sleep mode: %s", exc)
+        with self._side_upload_lock:
+            self._pending_side_uploads.clear()
+        dev = self.device
+        if dev is not None:
+            logging.info("Entering sleep mode (brightness=0)")
+            threading.Thread(target=core.set_device_brightness, args=(dev, 0), daemon=True).start()
         self._set_status(tr("Modo reposo · pulsa cualquier tecla del MiraBox para encender"))
         if self._tray is not None:
             self._tray.notify_menu_changed()
@@ -2582,18 +2614,17 @@ class MiraBoxApp:
         self._last_activity_ts = time.monotonic()
         was_asleep = self._asleep
         self._asleep = False
-        if self.device is not None:
-            target_brightness = max(5, int(self.data["settings"].get("brightness", 80)))
-            try:
-                if hasattr(self.device, "wakeScreen"):
-                    self.device.wakeScreen()
-                self.device.set_brightness(target_brightness)
-            except Exception as exc:
-                logging.warning("Failed to wake device: %s", exc)
+        dev = self.device
+        if dev is not None:
+            target_brightness = max(10, int(self.data["settings"].get("brightness", 80)))
+            def do_wake():
+                core.wake_device_hw(dev, target_brightness)
+            threading.Thread(target=do_wake, daemon=True).start()
         if was_asleep:
             msg = tr("MiraBox encendido")
             self._set_status(msg)
             self._toast(msg, timeout=2)
+            self._refresh_side_widgets(force=True, upload=True)
         if self._tray is not None:
             self._tray.notify_menu_changed()
 
@@ -2601,7 +2632,9 @@ class MiraBoxApp:
         try:
             if self._asleep:
                 visual = core.device_event_to_visual(event)
-                if visual is not None and self.tracker.allow(visual):
+                logging.info("HID event while asleep: visual=%s event_type=%s key=%s state=%s", visual, getattr(getattr(event, "event_type", None), "name", None), getattr(event, "key", None), getattr(event, "state", None))
+                if visual is not None and self._wake_tracker.allow(visual):
+                    self._last_activity_ts = time.monotonic()
                     self.events.put(("wake", visual))
                 return
             core.handle_device_event(
@@ -2610,7 +2643,7 @@ class MiraBoxApp:
                 callback=lambda key: self.events.put(("run", key)),
             )
         except Exception:
-            pass
+            logging.exception("Error in device event dispatcher")
 
     def _connect(self):
         try:
@@ -2620,6 +2653,8 @@ class MiraBoxApp:
                 self.events.put(("status", "No se detectó HSV293S (5548:6670)."))
                 return
             self.device = device
+            self._asleep = False
+            self._last_activity_ts = time.monotonic()
             errors, uploaded = core.upload_device_keys(
                 device, lambda: self.page["keys"], self.data["settings"]
             )
@@ -2629,6 +2664,7 @@ class MiraBoxApp:
                 self.events.put(("uploaded", f"Pantalla actualizada · {len(uploaded)} teclas"))
             fw = getattr(device, "firmware_version", None) or "HSV293S"
             self.events.put(("connected", f"Conectado · firmware {fw}"))
+            GLib.idle_add(lambda: (self._refresh_side_widgets(force=True, upload=True)) and False)
         except Exception as exc:
             self.events.put(("status", str(exc)))
 
@@ -2642,17 +2678,29 @@ class MiraBoxApp:
         device = self.device
         if not device:
             return False
-        try:
-            errors, uploaded = core.upload_device_keys(
-                device, lambda: self.page["keys"], self.data["settings"]
-            )
-            if errors:
-                self._set_status(f"No se pudieron cargar las teclas: {', '.join(map(str, errors))}")
-            elif uploaded:
-                self._set_status(f"Pantalla actualizada · {len(uploaded)} teclas")
-            self._refresh_side_widgets(force=True, upload=True)
-        except Exception as exc:
-            self.events.put(("status", f"No se pudo refrescar el MiraBox: {exc}"))
+        keys_snapshot = {k: dict(v) for k, v in self.page["keys"].items()}
+        settings_snapshot = dict(self.data["settings"])
+        self._refresh_side_widgets(force=True, upload=False)
+
+        def push_all():
+            try:
+                errors, uploaded = core.upload_device_keys(device, keys_snapshot, settings_snapshot)
+                if errors:
+                    self.events.put(("uploaded", f"No se pudieron cargar las teclas: {', '.join(map(str, errors))}"))
+                elif uploaded:
+                    self.events.put(("uploaded", f"Pantalla actualizada · {len(uploaded)} teclas"))
+                if not self._asleep:
+                    side_items = []
+                    for s in range(1, core.SIDE_SLOTS + 1):
+                        p = core.CONFIG_DIR / f"side-{s}.jpg"
+                        if p.is_file():
+                            side_items.append((s, p))
+                    if side_items:
+                        core.upload_side_widgets(device, side_items)
+            except Exception as exc:
+                self.events.put(("status", f"No se pudo refrescar el MiraBox: {exc}"))
+
+        threading.Thread(target=push_all, daemon=True).start()
         return False
 
     def _schedule_upload(self):
@@ -2661,7 +2709,7 @@ class MiraBoxApp:
                 GLib.source_remove(self._upload_timer)
             except Exception:
                 pass
-        self._upload_timer = GLib.timeout_add(500, self._upload_once)
+        self._upload_timer = GLib.timeout_add(120, self._upload_once)
 
     # ------------------------------------------------------------------
     # event drain
@@ -2860,14 +2908,26 @@ class MiraBoxApp:
         label = item.get("label", "") or f"Tecla {key}"
         logging.info("Run key=%s label=%r kind=%s", key, label, kind)
         try:
+            if kind != "sleep":
+                self._last_activity_ts = time.monotonic()
             if kind == "none":
                 self._set_status(f"Tecla {key} sin acción asignada")
                 return
             if kind == "page_prev":
+                if len(self.scene["pages"]) <= 1:
+                    msg = tr("Esta escena solo tiene 1 página")
+                    self._set_status(msg)
+                    self._toast(msg, timeout=2)
+                    return
                 self._change_page(-1)
                 self._set_status(f"Tecla {key} · {label}")
                 return
             if kind == "page_next":
+                if len(self.scene["pages"]) <= 1:
+                    msg = tr("Esta escena solo tiene 1 página")
+                    self._set_status(msg)
+                    self._toast(msg, timeout=2)
+                    return
                 self._change_page(1)
                 self._set_status(f"Tecla {key} · {label}")
                 return
@@ -2929,8 +2989,12 @@ class MiraBoxApp:
             if kind in ("brightness_up", "brightness_down"):
                 current = int(self.data["settings"].get("brightness", 80))
                 delta = 10 if kind == "brightness_up" else -10
+                new_b = core.change_brightness(current, delta)
+                was_asleep = self._asleep
                 self._asleep = False
-                self.set_brightness(core.change_brightness(current, delta))
+                self.set_brightness(new_b, wake=was_asleep)
+                if was_asleep:
+                    self._refresh_side_widgets(force=True, upload=True)
                 return
 
             # External/blocking actions run serialized on the background action worker.
@@ -2943,6 +3007,7 @@ class MiraBoxApp:
             self._toast(msg, timeout=4)
 
     def _select_scene_value(self, value):
+        self._last_activity_ts = time.monotonic()
         if value in self.data["scenes"] and value != self.data["selected_scene"]:
             self.data["selected_scene"] = value
             core.save_profile(self.data)
@@ -2951,15 +3016,14 @@ class MiraBoxApp:
         elif value in self.data["scenes"]:
             self._refresh_all()
 
-    def set_brightness(self, n):
+    def set_brightness(self, n, wake=False):
         n = max(0, min(100, int(round(n))))
         self.data["settings"]["brightness"] = n
         core.save_profile(self.data)
-        if self.device:
-            try:
-                self.device.set_brightness(n)
-            except Exception:
-                pass
+        dev = self.device
+        if dev:
+            fn = core.wake_device_hw if wake else core.set_device_brightness
+            threading.Thread(target=fn, args=(dev, n), daemon=True).start()
         self._set_status(f"Brillo de teclas: {n}%")
 
     def _check_app_scene(self):
@@ -3335,6 +3399,7 @@ class MiraBoxApp:
         self._toast("Página eliminada")
 
     def _goto_page(self, n):
+        self._last_activity_ts = time.monotonic()
         scene = self.scene
         prev = scene["page"]
         target = max(0, min(n, len(scene["pages"]) - 1))
@@ -3346,6 +3411,8 @@ class MiraBoxApp:
 
     def _change_page(self, delta):
         num_pages = len(self.scene["pages"])
+        if num_pages <= 1:
+            return
         self._goto_page((self.scene["page"] + delta) % num_pages)
 
     def _save_scene_link(self):

@@ -42,7 +42,8 @@ import widgets
 
 APP_NAME = "MiraBox Control"
 APP_ROOT = Path(__file__).resolve().parent
-APP_VERSION_FALLBACK = "0.6.21"
+APP_VERSION_FALLBACK = "0.6.22"
+DEVICE_IO_LOCK = threading.RLock()
 GITHUB_REPO = "blakpat/Linux"
 RELEASE_TAG_PREFIX = "mirabox-control-v"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
@@ -886,18 +887,81 @@ def render_side_widget(slot, widget_cfg, metrics=None, scene_name="", page_num=1
     )
 
 
-def upload_side_widget(device, slot, path):
+def upload_side_widget(device, slot, path, refresh=True):
     """Upload a single rendered side widget image to hardware slot 16, 17, or 18."""
     if not device or not (1 <= slot <= SIDE_SLOTS):
         return None
     hw_key = SIDE_SLOT_TO_DEVICE_KEY[slot - 1]
     try:
-        res = device.set_key_image(hw_key, str(path))
-        logging.info("side slot %s -> device key %s: set_key_image=%s", slot, hw_key, res)
+        with DEVICE_IO_LOCK:
+            res = device.set_key_image(hw_key, str(path))
+            if refresh and hasattr(device, "refresh"):
+                device.refresh()
+        logging.debug("side slot %s -> device key %s: set_key_image=%s (refresh=%s)", slot, hw_key, res, refresh)
         return res
     except Exception as exc:
         logging.warning("side slot %s upload failed: %s", slot, exc)
         return -1
+
+
+def upload_side_widgets(device, items):
+    """Upload one or more (slot, path) side widgets and flush once with refresh()."""
+    if not device or not items:
+        return []
+    results = []
+    try:
+        with DEVICE_IO_LOCK:
+            for slot, path in items:
+                if not (1 <= slot <= SIDE_SLOTS):
+                    continue
+                hw_key = SIDE_SLOT_TO_DEVICE_KEY[slot - 1]
+                try:
+                    res = device.set_key_image(hw_key, str(path))
+                    results.append((slot, res))
+                    logging.debug("side slot %s -> device key %s: set_key_image=%s", slot, hw_key, res)
+                except Exception as exc:
+                    results.append((slot, -1))
+                    logging.warning("side slot %s upload failed: %s", slot, exc)
+            if hasattr(device, "refresh"):
+                device.refresh()
+                logging.debug("side widgets refreshed (%d slot(s))", len(results))
+    except Exception as exc:
+        logging.warning("side widgets refresh failed: %s", exc)
+    return results
+
+
+def set_device_brightness(device, percent):
+    """Thread-safe brightness update for the connected StreamDock device."""
+    if not device:
+        return False
+    pct = max(0, min(100, int(round(percent))))
+    try:
+        with DEVICE_IO_LOCK:
+            device.set_brightness(pct)
+        return True
+    except Exception as exc:
+        logging.warning("set_brightness(%s) failed: %s", pct, exc)
+        return False
+
+
+def wake_device_hw(device, percent=80):
+    """Thread-safe wake sequence: wakeScreen -> set_brightness -> refresh."""
+    if not device:
+        return False
+    pct = max(10, min(100, int(round(percent))))
+    try:
+        with DEVICE_IO_LOCK:
+            if hasattr(device, "wakeScreen"):
+                device.wakeScreen()
+            if hasattr(device, "set_brightness"):
+                device.set_brightness(pct)
+            if hasattr(device, "refresh"):
+                device.refresh()
+        logging.info("Device woken (brightness=%s%%)", pct)
+        return True
+    except Exception as exc:
+        logging.warning("wake_device_hw failed: %s", exc)
+        return False
 
 
 # ---- Device layer (no tkinter) ----
@@ -947,23 +1011,24 @@ def upload_device_keys(device, keys_provider, settings, key_numbers=None):
     keys = keys_provider() if callable(keys_provider) else keys_provider
     errors = []
     uploaded = []
-    for i in numbers:
-        device_key = VISUAL_TO_DEVICE_KEY[i - 1]
-        try:
-            result = device.set_key_image(device_key, str(render_key(i, keys[str(i)], settings)))
-            logging.info("key %s -> device key %s: set_key_image=%s", i, device_key, result)
-            if result == -1:
+    with DEVICE_IO_LOCK:
+        for i in numbers:
+            device_key = VISUAL_TO_DEVICE_KEY[i - 1]
+            try:
+                result = device.set_key_image(device_key, str(render_key(i, keys[str(i)], settings)))
+                logging.info("key %s -> device key %s: set_key_image=%s", i, device_key, result)
+                if result == -1:
+                    errors.append(i)
+                else:
+                    uploaded.append(i)
+            except Exception as exc:
                 errors.append(i)
-            else:
-                uploaded.append(i)
+                logging.exception("key %s -> device key %s FAILED: %s", i, device_key, exc)
+        try:
+            device.refresh()
+            logging.info("device refreshed")
         except Exception as exc:
-            errors.append(i)
-            logging.exception("key %s -> device key %s FAILED: %s", i, device_key, exc)
-    try:
-        device.refresh()
-        logging.info("device refreshed")
-    except Exception as exc:
-        logging.exception("device refresh failed: %s", exc)
+            logging.exception("device refresh failed: %s", exc)
     return errors, uploaded
 
 
@@ -1035,20 +1100,23 @@ def close_device_clean(device, settings=None, restore_boot=True):
     if should_restore:
         try:
             brightness = max(5, int((settings or {}).get("brightness", 80)))
-            if hasattr(device, "wakeScreen"):
-                device.wakeScreen()
-            if hasattr(device, "set_brightness"):
-                device.set_brightness(brightness)
-            if hasattr(device, "clearAllIcon"):
-                device.clearAllIcon()
-            if hasattr(device, "refresh"):
-                device.refresh()
+            with DEVICE_IO_LOCK:
+                if hasattr(device, "wakeScreen"):
+                    device.wakeScreen()
+                if hasattr(device, "set_brightness"):
+                    device.set_brightness(brightness)
+                if hasattr(device, "clearAllIcon"):
+                    device.clearAllIcon()
+                if hasattr(device, "refresh"):
+                    device.refresh()
         except Exception as exc:
             logging.warning("Failed to restore boot logo state on close: %s", exc)
     try:
-        device.close(notify=should_restore)
+        with DEVICE_IO_LOCK:
+            device.close(notify=should_restore)
     except TypeError:
-        device.close()
+        with DEVICE_IO_LOCK:
+            device.close()
     except Exception as exc:
         logging.warning("Error closing device: %s", exc)
 
@@ -1062,7 +1130,8 @@ def boot_logo(device, path):
         logging.warning("boot logo skipped: device not connected")
         return False
     try:
-        result = device.set_touchscreen_image(path)
+        with DEVICE_IO_LOCK:
+            result = device.set_touchscreen_image(path)
         logging.info("boot logo written (result=%s)", result)
         return True
     except Exception as exc:

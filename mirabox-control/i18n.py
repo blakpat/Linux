@@ -293,6 +293,7 @@ EN = {
     "Slot {n}: {summary}": "Slot {n}: {summary}",
     "Sin periféricos detectados": "No peripherals detected",
     "Opciones del widget": "Widget options",
+    "Esta escena solo tiene 1 página": "This scene only has 1 page",
     "El HSV293S no dispone de pantalla táctil; el SDK no soporta actualización de firmware.": "The HSV293S has no touchscreen; the SDK does not support firmware updates.",
 
     # Preferences dialog
