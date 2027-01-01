@@ -53,6 +53,25 @@ SIDE_WIDGET_COLORS = [
     "#e4e6e8",
 ]
 
+WIDGET_ICONS = {
+    "clock": "preferences-system-time-symbolic",
+    "date": "x-office-calendar-symbolic",
+    "cpu": "utilities-system-monitor-symbolic",
+    "ram": "drive-harddisk-solidstate-symbolic",
+    "temp": "weather-clear-symbolic",
+    "disk": "drive-harddisk-symbolic",
+    "battery": "battery-good-symbolic",
+    "peripheral_battery": "input-gaming-symbolic",
+    "weather": "weather-few-clouds-symbolic",
+    "mic_audio": "audio-input-microphone-symbolic",
+    "docker": "network-server-symbolic",
+    "network": "network-wired-symbolic",
+    "custom_cmd": "utilities-terminal-symbolic",
+    "scene": "view-grid-symbolic",
+    "image": "image-x-generic-symbolic",
+    "none": "list-add-symbolic",
+}
+
 WIDGET_ALERT_MODES = [
     ("traffic", "Semáforo de color"),
     ("blink", "Parpadeo de alerta"),
@@ -188,47 +207,56 @@ def _safe_int(val, fallback: int, lo: int, hi: int) -> int:
     return max(lo, min(hi, n))
 
 
-def normalize_side_widgets(raw) -> dict:
-    defaults_map = default_side_widgets()
+def normalize_widget_cfg(entry, fallback_type: str = "clock", fallback_color: str = "#54a9e8") -> dict:
+    """Normalize a single widget configuration dict (for side slots OR main keys)."""
     valid_types = {t for t, _l in SIDE_WIDGET_TYPES}
     valid_modes = {m for m, _l in WIDGET_ALERT_MODES}
     valid_mic = {m for m, _l in MIC_MODES}
     valid_net = {m for m, _l in NET_MODES}
+    src = entry if isinstance(entry, dict) else {}
+    ft = str(fallback_type or "clock").strip().lower()
+    if ft not in valid_types:
+        ft = "none"
+    base = _slot_base(ft, fallback_color if re.fullmatch(r"#[0-9a-fA-F]{6}", str(fallback_color or "")) else "#54a9e8")
+    if isinstance(entry, dict):
+        wtype = str(src.get("type") or base["type"]).strip().lower()
+        base["type"] = wtype if wtype in valid_types else "none"
+        base["label"] = str(src.get("label") or "").strip()[:14]
+        col = str(src.get("color") or base["color"]).strip()
+        base["color"] = col if re.fullmatch(r"#[0-9a-fA-F]{6}", col) else base["color"]
+        base["image"] = str(src.get("image") or "").strip()
+        base["device_id"] = str(src.get("device_id") or "auto").strip() or "auto"
+        base["city"] = str(src.get("city") or "").strip()[:60]
+        base["lat"] = _safe_float_or_none(src.get("lat"))
+        base["lon"] = _safe_float_or_none(src.get("lon"))
+        mic_mode = str(src.get("mic_mode") or "mic").strip().lower()
+        base["mic_mode"] = mic_mode if mic_mode in valid_mic else "mic"
+        net_mode = str(src.get("net_mode") or "speed").strip().lower()
+        base["net_mode"] = net_mode if net_mode in valid_net else "speed"
+        base["cmd"] = str(src.get("cmd") or "").strip()[:300]
+        base["interval"] = _safe_int(src.get("interval", 10), 10, 2, 3600)
+        base["alert_enabled"] = bool(src.get("alert_enabled", False))
+        meta = WIDGET_ALERT_DEFAULTS.get(base["type"]) or {}
+        t_min = int(meta.get("min", -100))
+        t_max = int(meta.get("max", 100))
+        t_def = int(meta.get("default", 80))
+        base["alert_threshold"] = _safe_int(src.get("alert_threshold", t_def), t_def, t_min, t_max)
+        mode = str(src.get("alert_mode") or "both").strip().lower()
+        base["alert_mode"] = mode if mode in valid_modes else "both"
+        base["alert_notify"] = bool(src.get("alert_notify", False))
+        base["alert_wake"] = bool(src.get("alert_wake", False))
+        base["alert_command"] = str(src.get("alert_command") or "").strip()[:300]
+    return base
+
+
+def normalize_side_widgets(raw) -> dict:
+    defaults_map = default_side_widgets()
     out = {}
     src = raw if isinstance(raw, dict) else {}
     for idx in range(1, SIDE_SLOTS + 1):
         k = str(idx)
-        base = dict(defaults_map[k])
-        entry = src.get(k)
-        if isinstance(entry, dict):
-            wtype = str(entry.get("type") or base["type"]).strip().lower()
-            base["type"] = wtype if wtype in valid_types else "none"
-            base["label"] = str(entry.get("label") or "").strip()[:14]
-            col = str(entry.get("color") or base["color"]).strip()
-            base["color"] = col if re.fullmatch(r"#[0-9a-fA-F]{6}", col) else defaults_map[k]["color"]
-            base["image"] = str(entry.get("image") or "").strip()
-            base["device_id"] = str(entry.get("device_id") or "auto").strip() or "auto"
-            base["city"] = str(entry.get("city") or "").strip()[:60]
-            base["lat"] = _safe_float_or_none(entry.get("lat"))
-            base["lon"] = _safe_float_or_none(entry.get("lon"))
-            mic_mode = str(entry.get("mic_mode") or "mic").strip().lower()
-            base["mic_mode"] = mic_mode if mic_mode in valid_mic else "mic"
-            net_mode = str(entry.get("net_mode") or "speed").strip().lower()
-            base["net_mode"] = net_mode if net_mode in valid_net else "speed"
-            base["cmd"] = str(entry.get("cmd") or "").strip()[:300]
-            base["interval"] = _safe_int(entry.get("interval", 10), 10, 2, 3600)
-            base["alert_enabled"] = bool(entry.get("alert_enabled", False))
-            meta = WIDGET_ALERT_DEFAULTS.get(base["type"]) or {}
-            t_min = int(meta.get("min", -100))
-            t_max = int(meta.get("max", 100))
-            t_def = int(meta.get("default", 80))
-            base["alert_threshold"] = _safe_int(entry.get("alert_threshold", t_def), t_def, t_min, t_max)
-            mode = str(entry.get("alert_mode") or "both").strip().lower()
-            base["alert_mode"] = mode if mode in valid_modes else "both"
-            base["alert_notify"] = bool(entry.get("alert_notify", False))
-            base["alert_wake"] = bool(entry.get("alert_wake", False))
-            base["alert_command"] = str(entry.get("alert_command") or "").strip()[:300]
-        out[k] = base
+        d = defaults_map[k]
+        out[k] = normalize_widget_cfg(src.get(k), fallback_type=d["type"], fallback_color=d["color"])
     return out
 
 

@@ -42,7 +42,7 @@ import widgets
 
 APP_NAME = "MiraBox Control"
 APP_ROOT = Path(__file__).resolve().parent
-APP_VERSION_FALLBACK = "0.6.22"
+APP_VERSION_FALLBACK = "0.6.23"
 DEVICE_IO_LOCK = threading.RLock()
 GITHUB_REPO = "blakpat/Linux"
 RELEASE_TAG_PREFIX = "mirabox-control-v"
@@ -65,6 +65,7 @@ SIDE_WIDGET_TYPES = widgets.SIDE_WIDGET_TYPES
 SIDE_WIDGET_COLORS = widgets.SIDE_WIDGET_COLORS
 default_side_widgets = widgets.default_side_widgets
 normalize_side_widgets = widgets.normalize_side_widgets
+normalize_widget_cfg = widgets.normalize_widget_cfg
 # HSV293S wire IDs run down columns from right to left, while the app and
 # preset profiles use the natural visual order (left-to-right, top-to-bottom).
 VISUAL_TO_DEVICE_KEY = (13, 10, 7, 4, 1, 14, 11, 8, 5, 2, 15, 12, 9, 6, 3)
@@ -99,10 +100,12 @@ FUNCTIONS = [
     ("Dispositivo", "Subir brillo", "brightness_up"),
     ("Dispositivo", "Bajar brillo", "brightness_down"),
     ("Dispositivo", "Modo reposo (apagar luz)", "sleep"),
+    ("Widgets", "Widget en vivo", "widget"),
 ]
 CATALOG = {label: kind for _, label, kind in FUNCTIONS}
 FUNCTION_ICONS = {
     "none": "action-unavailable-symbolic",
+    "widget": "preferences-system-time-symbolic",
     "folder": "folder-new-symbolic",
     "back_scene": "go-previous-symbolic",
     "page_prev": "go-previous-symbolic",
@@ -174,6 +177,11 @@ def is_bundled_icon(icon_path):
 # Each entry maps onto an existing action kind so profile.json stays clean.
 # Tuple: (group, label, kind, default_value, icon_stem, symbolic_icon)
 QUICK_ACTIONS = [
+    # Energía y sesión (Sistema)
+    ("Sistema", "Bloquear sesión", "command", "loginctl lock-session", "lock", "system-lock-screen-symbolic"),
+    ("Sistema", "Suspender equipo", "command", "systemctl suspend", "sleep", "weather-clear-night-symbolic"),
+    ("Sistema", "Reiniciar equipo", "command", "systemctl reboot", "lock", "system-reboot-symbolic"),
+    ("Sistema", "Apagar equipo", "command", "systemctl poweroff", "lock", "system-shutdown-symbolic"),
     # Docker
     ("Docker", "Contenedores (docker ps)", "command", 'gnome-terminal -- bash -c "docker ps -a; exec bash"', "server", "utilities-terminal-symbolic"),
     ("Docker", "Estadísticas (docker stats)", "command", 'gnome-terminal -- bash -c "docker stats; exec bash"', "monitor", "utilities-system-monitor-symbolic"),
@@ -205,7 +213,6 @@ QUICK_ACTIONS = [
     ("GNOME", "Alternar tema claro/oscuro", "command", 'cur=$(gsettings get org.gnome.desktop.interface color-scheme); if [ "$cur" = "\'prefer-dark\'" ]; then gsettings set org.gnome.desktop.interface color-scheme prefer-light; else gsettings set org.gnome.desktop.interface color-scheme prefer-dark; fi', "brightness", "weather-clear-night-symbolic"),
     ("GNOME", "Reiniciar audio (PipeWire)", "command", "systemctl --user restart pipewire pipewire-pulse wireplumber", "volume-up", "audio-volume-high-symbolic"),
     ("GNOME", "Ver IP y red", "command", 'gnome-terminal -- bash -c "ip -br a; exec bash"', "server", "network-wired-symbolic"),
-    ("GNOME", "Suspender equipo", "command", "systemctl suspend", "sleep", "system-suspend-symbolic"),
 ]
 VALUE_HINTS = {
     "none": "Sin parámetro",
@@ -597,12 +604,30 @@ def _wallpaper_canvas(bg_path, mtime):
     return Image.alpha_composite(img, scrim).convert("RGB")
 
 
-def render_key(i, item, settings):
+def render_key(i, item, settings, snapshot=None, scene_name="", page_num=1, blink_phase=False, alert_eval=None):
     """Render the 85x85 key art and write it to CONFIG_DIR/preview-<i>.jpg (quality=92).
 
     Returns the output Path.
     """
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    if (item or {}).get("kind") == "widget":
+        wcfg = widgets.normalize_widget_cfg(item.get("widget"), fallback_type="clock")
+        return widgets.render_side_widget(
+            f"key-{i}",
+            wcfg,
+            snapshot=snapshot,
+            scene_name=scene_name,
+            page_num=page_num,
+            size=85,
+            blink_phase=blink_phase,
+            alert_eval=alert_eval,
+            out_path=CONFIG_DIR / f"preview-{i}.jpg",
+            config_dir=CONFIG_DIR,
+            font_fn=font,
+            fit_cover_fn=_fit_cover,
+            ss=_SS,
+            metrics=None if snapshot is not None else read_system_metrics(),
+        )
 
     # Key art uses the official brand mark already bundled with each preset,
     # placed on a rich, high contrast tile so dark SVG marks remain legible.
@@ -906,27 +931,43 @@ def upload_side_widget(device, slot, path, refresh=True):
 
 def upload_side_widgets(device, items):
     """Upload one or more (slot, path) side widgets and flush once with refresh()."""
-    if not device or not items:
+    return upload_mixed_widgets(device, (), items)
+
+
+def upload_mixed_widgets(device, key_items=(), side_items=()):
+    """Upload changed main-key widgets (1..15) and side widgets (1..3) with one refresh()."""
+    if not device or (not key_items and not side_items):
         return []
     results = []
     try:
         with DEVICE_IO_LOCK:
-            for slot, path in items:
-                if not (1 <= slot <= SIDE_SLOTS):
+            for key_num, path in (key_items or ()):
+                if not (1 <= int(key_num) <= KEYS):
                     continue
-                hw_key = SIDE_SLOT_TO_DEVICE_KEY[slot - 1]
+                hw_key = VISUAL_TO_DEVICE_KEY[int(key_num) - 1]
                 try:
                     res = device.set_key_image(hw_key, str(path))
-                    results.append((slot, res))
+                    results.append((f"key:{key_num}", res))
+                    logging.debug("key widget %s -> device key %s: set_key_image=%s", key_num, hw_key, res)
+                except Exception as exc:
+                    results.append((f"key:{key_num}", -1))
+                    logging.warning("key widget %s upload failed: %s", key_num, exc)
+            for slot, path in (side_items or ()):
+                if not (1 <= int(slot) <= SIDE_SLOTS):
+                    continue
+                hw_key = SIDE_SLOT_TO_DEVICE_KEY[int(slot) - 1]
+                try:
+                    res = device.set_key_image(hw_key, str(path))
+                    results.append((f"side:{slot}", res))
                     logging.debug("side slot %s -> device key %s: set_key_image=%s", slot, hw_key, res)
                 except Exception as exc:
-                    results.append((slot, -1))
+                    results.append((f"side:{slot}", -1))
                     logging.warning("side slot %s upload failed: %s", slot, exc)
             if hasattr(device, "refresh"):
                 device.refresh()
-                logging.debug("side widgets refreshed (%d slot(s))", len(results))
+                logging.debug("mixed widgets refreshed (%d item(s))", len(results))
     except Exception as exc:
-        logging.warning("side widgets refresh failed: %s", exc)
+        logging.warning("mixed widgets refresh failed: %s", exc)
     return results
 
 
@@ -997,7 +1038,7 @@ def connect(callback=None, settings=None):
         return None
 
 
-def upload_device_keys(device, keys_provider, settings, key_numbers=None):
+def upload_device_keys(device, keys_provider, settings, key_numbers=None, snapshot=None, scene_name="", page_num=1, blink_phase=False):
     """Upload key artwork to the device.
 
     keys_provider: dict[str, item] or a callable returning it. Returns
@@ -1015,7 +1056,10 @@ def upload_device_keys(device, keys_provider, settings, key_numbers=None):
         for i in numbers:
             device_key = VISUAL_TO_DEVICE_KEY[i - 1]
             try:
-                result = device.set_key_image(device_key, str(render_key(i, keys[str(i)], settings)))
+                result = device.set_key_image(
+                    device_key,
+                    str(render_key(i, keys[str(i)], settings, snapshot=snapshot, scene_name=scene_name, page_num=page_num, blink_phase=blink_phase)),
+                )
                 logging.info("key %s -> device key %s: set_key_image=%s", i, device_key, result)
                 if result == -1:
                     errors.append(i)

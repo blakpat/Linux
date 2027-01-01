@@ -52,8 +52,9 @@ DEVICE_SUBTITLE = "VID 5548 / PID 6670"
 TEENA_URL = "https://space.mirabox.net/"
 GUIDE_URL = "https://mirabox.net/blogs/tutorial/beginner-s-guide-introduction-to-the-streamdock-software-interface"
 
-CATEGORIES = ["Todas", "Navegación", "Sistema", "Multimedia", "Dispositivo", "Docker", "OBS Studio", "Git", "GNOME"]
+CATEGORIES = ["Todas", "Widgets", "Navegación", "Sistema", "Multimedia", "Dispositivo", "Docker", "OBS Studio", "Git", "GNOME"]
 CATEGORY_ICONS = {
+    "Widgets": "preferences-system-time-symbolic",
     "Navegación": "view-grid-symbolic",
     "Sistema": "applications-system-symbolic",
     "Multimedia": "multimedia-player-symbolic",
@@ -66,7 +67,7 @@ CATEGORY_ICONS = {
 NO_VALUE_KINDS = {
     "none", "page_prev", "page_next", "brightness_up", "brightness_down",
     "media_play", "media_next", "media_prev", "volume_up", "volume_down",
-    "mute", "mic_mute",
+    "mute", "mic_mute", "widget",
 }
 TITLE_POSITIONS = [("Arriba", "Top"), ("Abajo", "Bottom")]
 
@@ -229,6 +230,13 @@ list.navigation-sidebar > row.section-header-row:hover {
 .side-strip {
     padding-left: 2px;
 }
+.side-kicker {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.9px;
+    opacity: 0.65;
+    margin-bottom: 4px;
+}
 .side-tile-btn {
     background-color: #0b0d11;
     border: 1.5px solid #2b313a;
@@ -238,15 +246,58 @@ list.navigation-sidebar > row.section-header-row:hover {
     min-height: 78px;
     transition: border-color 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 130ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+.side-tile-btn.is-empty {
+    border-style: dashed;
+    border-color: rgba(120, 174, 237, 0.45);
+    background-color: rgba(120, 174, 237, 0.05);
+}
 .side-tile-btn:hover {
     border-color: @accent_color;
     transform: scale(1.03);
+}
+.side-tile-btn.drop-hover {
+    border-color: #57e389;
+    box-shadow: 0 0 0 3px rgba(87, 227, 137, 0.42);
+    transform: scale(1.055);
+}
+.side-tile-btn.dragging {
+    opacity: 0.42;
+    transform: scale(0.95);
 }
 .side-tile-btn:active {
     transform: scale(0.96);
 }
 .side-tile-btn image {
     border-radius: 9px;
+}
+.side-empty-label {
+    font-size: 10px;
+    font-weight: 600;
+    color: rgba(180, 198, 224, 0.85);
+}
+.side-edit-badge {
+    background-color: rgba(15, 18, 24, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+    padding: 3px;
+    margin: 4px;
+    opacity: 0;
+    transition: opacity 140ms ease;
+}
+.side-tile-overlay:hover .side-edit-badge {
+    opacity: 1;
+}
+.widget-alert-dot {
+    min-width: 9px;
+    min-height: 9px;
+    border-radius: 999px;
+    margin: 6px;
+    background-color: #f5c211;
+    border: 1.5px solid #0b0d11;
+}
+.widget-alert-dot.alerting {
+    background-color: #f66151;
+    box-shadow: 0 0 6px rgba(246, 97, 81, 0.85);
 }
 .swatch-btn {
     border-radius: 999px;
@@ -269,6 +320,133 @@ list.navigation-sidebar > row.section-header-row:hover {
 }
 .inspector-fade {
     animation: inspector-fade 150ms ease;
+}
+/* ---- Modern dropdowns (Gtk.DropDown + Adw.ComboRow + popovers) ---- */
+dropdown > button.toggle {
+    background-color: rgba(255, 255, 255, 0.055);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    padding: 5px 10px 5px 12px;
+    min-height: 32px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+dropdown > button.toggle:hover {
+    background-color: rgba(120, 174, 237, 0.12);
+    border-color: rgba(120, 174, 237, 0.48);
+}
+dropdown > button.toggle:checked,
+dropdown > button.toggle:focus-visible {
+    background-color: rgba(53, 132, 228, 0.16);
+    border-color: @accent_color;
+    box-shadow: 0 0 0 3px rgba(53, 132, 228, 0.24);
+}
+dropdown > button.toggle arrow {
+    opacity: 0.72;
+    margin-left: 6px;
+    transition: -gtk-icon-transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
+    -gtk-icon-transform: rotate(0deg);
+}
+dropdown > button.toggle:hover arrow,
+dropdown > button.toggle:checked arrow {
+    opacity: 1.0;
+    color: @accent_color;
+}
+dropdown > button.toggle:checked arrow {
+    -gtk-icon-transform: rotate(180deg);
+}
+
+row.combo {
+    transition: background-color 140ms ease;
+}
+row.combo:hover {
+    background-color: rgba(255, 255, 255, 0.035);
+}
+row.combo > box.header > box.suffixes {
+    background-color: rgba(255, 255, 255, 0.055);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    border-radius: 9px;
+    padding: 2px 6px 2px 10px;
+    margin-top: 7px;
+    margin-bottom: 7px;
+    min-height: 28px;
+    transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+row.combo:hover > box.header > box.suffixes {
+    background-color: rgba(120, 174, 237, 0.12);
+    border-color: rgba(120, 174, 237, 0.45);
+}
+row.combo:focus-within > box.header > box.suffixes {
+    border-color: @accent_color;
+    box-shadow: 0 0 0 2px rgba(53, 132, 228, 0.22);
+}
+row.combo listview.view.inline {
+    background-color: transparent;
+}
+row.combo image.dropdown-arrow {
+    opacity: 0.72;
+    margin-left: 4px;
+    color: @view_fg_color;
+    transition: -gtk-icon-transform 180ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms ease, opacity 140ms ease;
+    -gtk-icon-transform: rotate(0deg);
+}
+row.combo:hover image.dropdown-arrow {
+    opacity: 1.0;
+    color: @accent_color;
+}
+
+dropdown > popover.menu > contents,
+row.combo popover.menu > contents {
+    background-color: #1c1f26;
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    border-radius: 14px;
+    padding: 6px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.56), 0 2px 8px rgba(0, 0, 0, 0.32);
+}
+dropdown > popover.menu entry.search,
+row.combo popover.menu entry.combo-searchbar.search {
+    background-color: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    border-radius: 9px;
+    padding: 2px 8px;
+    margin: 2px 2px 6px 2px;
+    min-height: 30px;
+}
+dropdown > popover.menu entry.search:focus-within,
+row.combo popover.menu entry.combo-searchbar.search:focus-within {
+    border-color: @accent_color;
+    box-shadow: 0 0 0 2px rgba(53, 132, 228, 0.24);
+}
+dropdown > popover.menu listview.view,
+row.combo popover.menu listview.view {
+    background-color: transparent;
+    padding: 1px;
+}
+dropdown > popover.menu listview.view > row,
+row.combo popover.menu listview.view > row {
+    border-radius: 9px;
+    padding: 7px 10px;
+    margin: 1px 0;
+    min-height: 30px;
+    transition: background-color 110ms ease, color 110ms ease;
+}
+dropdown > popover.menu listview.view > row:hover,
+row.combo popover.menu listview.view > row:hover {
+    background-color: rgba(120, 174, 237, 0.16);
+}
+dropdown > popover.menu listview.view > row:selected,
+row.combo popover.menu listview.view > row:selected {
+    background-color: rgba(53, 132, 228, 0.26);
+    color: #ffffff;
+}
+dropdown > popover.menu listview.view > row image,
+row.combo popover.menu listview.view > row image {
+    color: @accent_color;
+}
+dropdown > popover.menu separator,
+row.combo popover.menu separator {
+    background-color: rgba(255, 255, 255, 0.08);
+    margin: 4px 6px;
 }
 .cat-chevron {
     transition: -gtk-icon-transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -539,6 +717,15 @@ def _label(text, cls=None, xalign=None):
     return lbl
 
 
+def _enable_combo_search(combo):
+    """Enable instant live search inside Adw.ComboRow / Gtk.DropDown popovers."""
+    try:
+        combo.set_expression(Gtk.PropertyExpression.new(Gtk.StringObject, None, "string"))
+        combo.set_enable_search(True)
+    except Exception:
+        pass
+
+
 def _icon_button(icon_name, tooltip, on_click, css_classes=None):
     btn = Gtk.Button.new_from_icon_name(icon_name)
     btn.set_tooltip_text(tooltip)
@@ -765,13 +952,19 @@ class MiraBoxApp:
         self._upload_timer = None
         self._clipboard_key = None
         self._drag_function = None
+        self._drag_widget_type = None
         self._drag_source_key = None
+        self._drag_source_side = None
         self.win = None
         self.tiles = {}
         self.tile_images = {}
+        self.tile_alert_dots = {}
         self.side_tiles = {}
         self.side_images = {}
+        self.side_empty_boxes = {}
+        self.side_alert_dots = {}
         self._side_sigs = {}
+        self._key_widget_sigs = {}
         self._side_timer_id = None
         self._widget_collector = widgets.WidgetCollector()
         self._alert_tracker = widgets.AlertTracker()
@@ -782,13 +975,14 @@ class MiraBoxApp:
         self._side_poll_lock = threading.Lock()
         self._side_upload_lock = threading.Lock()
         self._pending_side_uploads = {}
+        self._pending_key_uploads = {}
         self._side_upload_active = False
         self._scene_rows = []
         self._scene_row_names = []
         self.visible_functions = []
         self._row_to_function = {}
         self._category_widgets = {}
-        self._expanded_groups = {"Navegación", "Sistema"}
+        self._expanded_groups = {"Widgets", "Navegación", "Sistema"}
         self._pulse_timers = {}
         self._pending_update = None
         self._update_busy = False
@@ -1325,7 +1519,18 @@ class MiraBoxApp:
         bezel_drop.connect("drop", lambda *_a: self._drop_on_key(self.selected_key))
         deck_bezel.add_controller(bezel_drop)
 
-        deck_wrap.append(deck_bezel)
+        # Align a subtle "WIDGETS" label directly above the side strip without pushing row alignment
+        bezel_ov = Gtk.Overlay()
+        bezel_ov.set_child(deck_bezel)
+        side_kicker = _label(tr("WIDGETS"), cls="side-kicker", xalign=0.5)
+        side_kicker.set_tooltip_text(tr("Haz clic para configurar · arrastra para mover"))
+        side_kicker.set_halign(Gtk.Align.END)
+        side_kicker.set_valign(Gtk.Align.START)
+        side_kicker.set_margin_end(28)
+        side_kicker.set_margin_top(2)
+        side_kicker.set_can_target(False)
+        bezel_ov.add_overlay(side_kicker)
+        deck_wrap.append(bezel_ov)
         panel.append(deck_wrap)
 
         # Key Inspector (.card + native .boxed-list)
@@ -1364,23 +1569,90 @@ class MiraBoxApp:
             drag.connect("drag-cancel", lambda *_a, btn=tile: self._on_tile_drag_end(btn) or False)
             tile.add_controller(drag)
 
-            self.tile_grid.attach(tile, (i - 1) % 5, (i - 1) // 5, 1, 1)
+            self.tile_grid.attach(self._wrap_tile_overlay(i, tile), (i - 1) % 5, (i - 1) // 5, 1, 1)
             self.tiles[i] = tile
+
+    def _wrap_tile_overlay(self, key_num, tile_btn):
+        ov = Gtk.Overlay()
+        ov.set_child(tile_btn)
+        dot = Gtk.Box()
+        dot.add_css_class("widget-alert-dot")
+        dot.set_halign(Gtk.Align.END)
+        dot.set_valign(Gtk.Align.START)
+        dot.set_can_target(False)
+        dot.set_visible(False)
+        ov.add_overlay(dot)
+        self.tile_alert_dots[key_num] = dot
+        return ov
 
     def _build_side_widgets(self, container):
         for slot in range(1, core.SIDE_SLOTS + 1):
+            ov = Gtk.Overlay()
+            ov.add_css_class("side-tile-overlay")
+            ov.set_halign(Gtk.Align.CENTER)
+
             btn = Gtk.Button()
             btn.add_css_class("side-tile-btn")
             btn.set_size_request(78, 78)
             btn.set_halign(Gtk.Align.CENTER)
+            btn.set_cursor_from_name("pointer")
             btn.set_tooltip_text(tr("Barra lateral · Slot {n}", n=slot))
             btn.connect("clicked", lambda *_a, s=slot: self._open_side_widget_dialog(s))
+
             img = Gtk.Image()
             img.set_pixel_size(76)
             btn.set_child(img)
-            container.append(btn)
+
+            empty_box = _box(spacing=2)
+            empty_box.set_halign(Gtk.Align.CENTER)
+            empty_box.set_valign(Gtk.Align.CENTER)
+            plus = Gtk.Image.new_from_icon_name("list-add-symbolic")
+            plus.set_pixel_size(20)
+            plus.add_css_class("dim-label")
+            empty_box.append(plus)
+            elbl = _label(tr("Widget"), cls="side-empty-label", xalign=0.5)
+            empty_box.append(elbl)
+
+            # Drop onto side slot (accepts library widget, another side slot, or key widget)
+            drop = Gtk.DropTarget.new(str, Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
+            drop.connect("enter", lambda *_a, s=slot, b=btn: self._handle_side_drag_enter(s, b))
+            drop.connect("motion", lambda *_a, s=slot, b=btn: self._handle_side_drag_enter(s, b))
+            drop.connect("leave", lambda *_a, b=btn: b.remove_css_class("drop-hover"))
+            drop.connect("drop", lambda _dt, val, _x, _y, s=slot, b=btn: self._handle_side_drop(s, b, val))
+            btn.add_controller(drop)
+
+            # Drag source in CAPTURE phase to move/swap side widgets freely
+            drag = Gtk.DragSource(actions=Gdk.DragAction.MOVE)
+            drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+            drag.connect("prepare", lambda src, _x, _y, s=slot: self._on_side_drag_prepare(src, s))
+            drag.connect("drag-begin", lambda src, _gdrag, s=slot, b=btn: self._on_side_drag_begin(src, s, b))
+            drag.connect("drag-end", lambda *_a, b=btn: self._on_side_drag_end(b))
+            drag.connect("drag-cancel", lambda *_a, b=btn: self._on_side_drag_end(b) or False)
+            btn.add_controller(drag)
+
+            ov.set_child(btn)
+
+            dot = Gtk.Box()
+            dot.add_css_class("widget-alert-dot")
+            dot.set_halign(Gtk.Align.END)
+            dot.set_valign(Gtk.Align.START)
+            dot.set_can_target(False)
+            dot.set_visible(False)
+            ov.add_overlay(dot)
+
+            badge = Gtk.Image.new_from_icon_name("document-edit-symbolic")
+            badge.set_pixel_size(12)
+            badge.add_css_class("side-edit-badge")
+            badge.set_halign(Gtk.Align.END)
+            badge.set_valign(Gtk.Align.END)
+            badge.set_can_target(False)
+            ov.add_overlay(badge)
+
+            container.append(ov)
             self.side_tiles[slot] = btn
             self.side_images[slot] = img
+            self.side_empty_boxes[slot] = empty_box
+            self.side_alert_dots[slot] = dot
 
     def _get_side_widgets_cfg(self):
         cfg = core.normalize_side_widgets(self.data["settings"].get("side_widgets"))
@@ -1393,16 +1665,33 @@ class MiraBoxApp:
                 self._side_poll_force_weather = True
         self._side_poll_event.set()
 
+    def _collect_all_widget_cfgs(self):
+        """Return combined dict of side slots + active-page key widgets for polling."""
+        combined = {}
+        side_map = core.normalize_side_widgets(self.data.get("settings", {}).get("side_widgets"))
+        for s in range(1, core.SIDE_SLOTS + 1):
+            combined[f"side:{s}"] = side_map[str(s)]
+        try:
+            if self.data.get("scenes"):
+                keys_map = self.page.get("keys") or {}
+                for k in range(1, KEYS + 1):
+                    item = keys_map.get(str(k)) or {}
+                    if item.get("kind") == "widget":
+                        combined[f"key:{k}"] = core.normalize_widget_cfg(item.get("widget"), fallback_type="clock")
+        except Exception:
+            pass
+        return combined
+
     def _side_poll_loop(self):
         while self._running:
             with self._side_poll_lock:
                 force_weather = self._side_poll_force_weather
                 self._side_poll_force_weather = False
             try:
-                cfg_map = core.normalize_side_widgets(self.data.get("settings", {}).get("side_widgets"))
+                cfg_map = self._collect_all_widget_cfgs()
                 self._widget_collector.collect_for_config(cfg_map, core.read_system_metrics, force_weather=force_weather)
             except Exception as exc:
-                logging.debug("Side widget poll error: %s", exc)
+                logging.debug("Widget poll error: %s", exc)
             self._side_poll_event.wait(3.0)
             self._side_poll_event.clear()
         self._side_poll_started = False
@@ -1413,13 +1702,13 @@ class MiraBoxApp:
             snap["metrics"] = core.read_system_metrics()
         return snap
 
-    def _dispatch_widget_alert(self, slot, wcfg, alert_eval):
+    def _dispatch_widget_alert(self, slot_label, nid, wcfg, alert_eval):
         summary = alert_eval.get("summary") or tr("Alerta · MiraBox Control")
         if wcfg.get("alert_notify") and getattr(self, "app", None) is not None:
             try:
                 note = Gio.Notification.new(tr("Alerta · MiraBox Control"))
-                note.set_body(tr("Slot {n}: {summary}", n=slot, summary=summary))
-                self.app.send_notification(f"side-alert-{slot}", note)
+                note.set_body(f"{slot_label}: {summary}")
+                self.app.send_notification(nid, note)
             except Exception as exc:
                 logging.debug("Alert notification failed: %s", exc)
         if wcfg.get("alert_wake") and self._asleep:
@@ -1432,7 +1721,21 @@ class MiraBoxApp:
             try:
                 subprocess.Popen(cmd, shell=True, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except Exception as exc:
-                logging.warning("Alert command failed for slot %s: %s", slot, exc)
+                logging.warning("Alert command failed for %s: %s", slot_label, exc)
+
+    def _update_alert_dot(self, dot, wcfg, alert_eval):
+        if dot is None:
+            return
+        enabled = bool(wcfg.get("alert_enabled")) and bool((widgets.WIDGET_ALERT_DEFAULTS.get(wcfg.get("type")) or {}).get("supported"))
+        if not enabled:
+            dot.set_visible(False)
+            dot.remove_css_class("alerting")
+            return
+        dot.set_visible(True)
+        if alert_eval.get("is_alert"):
+            dot.add_css_class("alerting")
+        else:
+            dot.remove_css_class("alerting")
 
     def _tick_side_widgets(self):
         if not self._running:
@@ -1443,60 +1746,129 @@ class MiraBoxApp:
         return True
 
     def _refresh_side_widgets(self, force=False, upload=False):
-        if not self.side_images:
+        if not self.side_images and not self.tile_images:
             return
         cfg_map = self._get_side_widgets_cfg()
         snap = self._get_side_snapshot()
         scene_name = self.data.get("selected_scene", "")
         page_num = (self.scene.get("page", 0) if self.data.get("scenes") else 0) + 1
-        changed_uploads = []
+        changed_side = []
+        changed_keys = []
+        ui_visible = force or (self.win is not None and self.win.get_visible())
+
+        # ---- 1) Vertical side slots (hardware keys 16-18) ----
         for slot in range(1, core.SIDE_SLOTS + 1):
+            if slot not in self.side_images:
+                continue
             wcfg = cfg_map[str(slot)]
-            alert_eval = widgets.evaluate_widget_alert(wcfg, snap, slot_key=str(slot))
-            edge = self._alert_tracker.update(slot, alert_eval["is_alert"])
+            slot_key = f"side:{slot}"
+            alert_eval = widgets.evaluate_widget_alert(wcfg, snap, slot_key=slot_key)
+            edge = self._alert_tracker.update(slot_key, alert_eval["is_alert"])
             if edge == "triggered":
-                self._dispatch_widget_alert(slot, wcfg, alert_eval)
+                self._dispatch_widget_alert(tr("Barra lateral · Slot {n}", n=slot), f"side-alert-{slot}", wcfg, alert_eval)
+            self._update_alert_dot(self.side_alert_dots.get(slot), wcfg, alert_eval)
             if self._asleep and not force:
                 continue
+
+            btn = self.side_tiles.get(slot)
+            is_empty = wcfg.get("type") == "none"
+            if btn is not None:
+                if is_empty:
+                    btn.add_css_class("is-empty")
+                    if btn.get_child() is not self.side_empty_boxes.get(slot):
+                        btn.set_child(self.side_empty_boxes[slot])
+                else:
+                    btn.remove_css_class("is-empty")
+                    if btn.get_child() is not self.side_images.get(slot):
+                        btn.set_child(self.side_images[slot])
+
             sig = widgets.side_widget_signature(
-                wcfg,
-                snap,
-                scene_name=scene_name,
-                page_num=page_num,
-                blink_phase=self._blink_phase,
-                alert_eval=alert_eval,
-                slot_key=str(slot),
+                wcfg, snap, scene_name=scene_name, page_num=page_num,
+                blink_phase=self._blink_phase, alert_eval=alert_eval, slot_key=slot_key,
             )
             if not force and self._side_sigs.get(slot) == sig:
                 continue
             self._side_sigs[slot] = sig
             try:
                 path = core.render_side_widget(
-                    slot,
-                    wcfg,
-                    snapshot=snap,
-                    scene_name=scene_name,
-                    page_num=page_num,
-                    blink_phase=self._blink_phase,
-                    alert_eval=alert_eval,
+                    slot, wcfg, snapshot=snap, scene_name=scene_name,
+                    page_num=page_num, blink_phase=self._blink_phase, alert_eval=alert_eval,
                 )
-                if force or (self.win is not None and self.win.get_visible()):
+                if ui_visible and not is_empty:
                     self.side_images[slot].set_from_file(str(path))
-                type_label = dict(core.SIDE_WIDGET_TYPES).get(wcfg["type"], wcfg["type"])
-                tip = f"{tr('Barra lateral · Slot {n}', n=slot)} · {tr(type_label)}"
-                if alert_eval.get("is_alert") and alert_eval.get("summary"):
-                    tip = f"{tip} · {alert_eval['summary']}"
-                self.side_tiles[slot].set_tooltip_text(tip)
+                if btn is not None:
+                    if is_empty:
+                        btn.set_tooltip_text(tr("Vacío · clic para añadir widget o arrastra uno aquí"))
+                    else:
+                        type_label = dict(core.SIDE_WIDGET_TYPES).get(wcfg["type"], wcfg["type"])
+                        tip = f"{tr('Barra lateral · Slot {n}', n=slot)} · {tr(type_label)} — {tr('Haz clic para configurar · arrastra para mover')}"
+                        if alert_eval.get("is_alert") and alert_eval.get("summary"):
+                            tip = f"{tip} · {alert_eval['summary']}"
+                        btn.set_tooltip_text(tip)
                 if upload and self.device is not None and not self._asleep:
-                    changed_uploads.append((slot, path))
+                    changed_side.append((slot, path))
             except Exception as exc:
                 logging.warning("Side widget %s render error: %s", slot, exc)
-        if changed_uploads:
-            self._queue_side_uploads(changed_uploads)
+
+        # ---- 2) Active-page main-key widgets (hardware keys 1-15) ----
+        if self.data.get("scenes"):
+            keys_map = self.page.get("keys") or {}
+            for k in range(1, KEYS + 1):
+                item = keys_map.get(str(k)) or {}
+                dot = self.tile_alert_dots.get(k)
+                if item.get("kind") != "widget":
+                    self._key_widget_sigs.pop(k, None)
+                    self._alert_tracker.reset(f"key:{k}")
+                    if dot is not None:
+                        dot.set_visible(False)
+                        dot.remove_css_class("alerting")
+                    continue
+                wcfg = core.normalize_widget_cfg(item.get("widget"), fallback_type="clock")
+                slot_key = f"key:{k}"
+                alert_eval = widgets.evaluate_widget_alert(wcfg, snap, slot_key=slot_key)
+                edge = self._alert_tracker.update(slot_key, alert_eval["is_alert"])
+                if edge == "triggered":
+                    self._dispatch_widget_alert(tr("Tecla {n}", n=k), f"key-alert-{k}", wcfg, alert_eval)
+                self._update_alert_dot(dot, wcfg, alert_eval)
+                if self._asleep and not force:
+                    continue
+                sig = widgets.side_widget_signature(
+                    wcfg, snap, scene_name=scene_name, page_num=page_num,
+                    blink_phase=self._blink_phase, alert_eval=alert_eval, slot_key=slot_key,
+                )
+                if not force and self._key_widget_sigs.get(k) == sig:
+                    continue
+                self._key_widget_sigs[k] = sig
+                try:
+                    path = core.render_key(
+                        k, item, self.data["settings"], snapshot=snap,
+                        scene_name=scene_name, page_num=page_num,
+                        blink_phase=self._blink_phase, alert_eval=alert_eval,
+                    )
+                    if ui_visible and k in self.tile_images:
+                        self.tile_images[k].set_from_file(str(path))
+                    if k in self.tiles:
+                        type_label = dict(core.SIDE_WIDGET_TYPES).get(wcfg["type"], wcfg["type"])
+                        tip = f"{tr('Tecla {n}', n=k)} · {tr(type_label)}"
+                        if alert_eval.get("is_alert") and alert_eval.get("summary"):
+                            tip = f"{tip} · {alert_eval['summary']}"
+                        self.tiles[k].set_tooltip_text(tip)
+                    if upload and self.device is not None and not self._asleep:
+                        changed_keys.append((k, path))
+                except Exception as exc:
+                    logging.warning("Key widget %s render error: %s", k, exc)
+
+        if changed_keys or changed_side:
+            self._queue_widget_uploads(changed_keys, changed_side)
 
     def _queue_side_uploads(self, items):
+        self._queue_widget_uploads((), items)
+
+    def _queue_widget_uploads(self, key_items=(), side_items=()):
         with self._side_upload_lock:
-            for s, p in items:
+            for k, p in (key_items or ()):
+                self._pending_key_uploads[k] = p
+            for s, p in (side_items or ()):
                 self._pending_side_uploads[s] = p
             if self._side_upload_active:
                 return
@@ -1505,33 +1877,60 @@ class MiraBoxApp:
         def drain():
             while True:
                 with self._side_upload_lock:
-                    if not self._pending_side_uploads or not self._running or self._asleep:
+                    if (not self._pending_key_uploads and not self._pending_side_uploads) or not self._running or self._asleep:
+                        self._pending_key_uploads.clear()
                         self._pending_side_uploads.clear()
                         self._side_upload_active = False
                         return
-                    batch = list(self._pending_side_uploads.items())
+                    k_batch = list(self._pending_key_uploads.items())
+                    s_batch = list(self._pending_side_uploads.items())
+                    self._pending_key_uploads.clear()
                     self._pending_side_uploads.clear()
                 dev = self.device
                 if dev is not None:
-                    core.upload_side_widgets(dev, batch)
+                    core.upload_mixed_widgets(dev, k_batch, s_batch)
 
         threading.Thread(target=drain, daemon=True).start()
 
     def _open_side_widget_dialog(self, slot):
-        cfg_map = self._get_side_widgets_cfg()
-        cur = dict(cfg_map[str(slot)])
+        return self._open_widget_dialog("side", slot)
+
+    def _widget_summary_text(self, wcfg):
+        cfg = core.normalize_widget_cfg(wcfg, fallback_type="clock")
+        base = tr(dict(core.SIDE_WIDGET_TYPES).get(cfg["type"], cfg["type"]))
+        parts = [base]
+        if cfg["type"] == "weather" and cfg.get("city"):
+            parts.append(cfg["city"])
+        elif cfg["type"] == "custom_cmd" and cfg.get("cmd"):
+            parts.append(cfg["cmd"][:18])
+        if cfg.get("alert_enabled"):
+            parts.append(f"⚠ {cfg.get('alert_threshold', '')}" if (widgets.WIDGET_ALERT_DEFAULTS.get(cfg["type"]) or {}).get("direction") in ("high", "low") else "⚠")
+        return " · ".join(parts)
+
+    def _open_widget_dialog(self, target_kind, target_id):
+        slot = int(target_id)
+        is_key = (target_kind == "key")
+        tracker_key = f"key:{slot}" if is_key else f"side:{slot}"
+        if is_key:
+            item = self.keys[str(slot)]
+            cur = core.normalize_widget_cfg(item.get("widget"), fallback_type="clock")
+            dlg_title = f"{tr('Tecla {n}', n=slot)} · {tr('Widget')}"
+            dlg_sub = tr("Widget en vivo")
+        else:
+            cfg_map = self._get_side_widgets_cfg()
+            cur = dict(cfg_map[str(slot)])
+            dlg_title = tr("Barra lateral · Slot {n}", n=slot)
+            dlg_sub = tr("Pantalla secundaria (solo visual)")
+
         dialog = Adw.Dialog()
-        dialog.set_title(tr("Barra lateral · Slot {n}", n=slot))
+        dialog.set_title(dlg_title)
         dialog.set_content_width(460)
         dialog.set_content_height(640)
 
         tv = Adw.ToolbarView()
         hb = Adw.HeaderBar()
         hb.set_show_end_title_buttons(True)
-        hb.set_title_widget(Adw.WindowTitle(
-            title=tr("Barra lateral · Slot {n}", n=slot),
-            subtitle=tr("Pantalla secundaria (solo visual)"),
-        ))
+        hb.set_title_widget(Adw.WindowTitle(title=dlg_title, subtitle=dlg_sub))
         tv.add_top_bar(hb)
 
         scroller = Gtk.ScrolledWindow()
@@ -1558,6 +1957,7 @@ class MiraBoxApp:
         type_row = Adw.ComboRow(title=tr("Tipo de widget"))
         type_row.set_model(Gtk.StringList.new(type_labels))
         type_row.set_selected(type_codes.index(cur["type"]) if cur["type"] in type_codes else 0)
+        _enable_combo_search(type_row)
         main_group.add(type_row)
 
         label_row = Adw.EntryRow(title=tr("Etiqueta opcional"))
@@ -1675,8 +2075,12 @@ class MiraBoxApp:
             snap = self._get_side_snapshot()
             sname = self.data.get("selected_scene", "")
             pnum = self.scene.get("page", 0) + 1
-            ev = widgets.evaluate_widget_alert(cur, snap, slot_key=str(slot))
-            p = core.render_side_widget(slot, cur, snapshot=snap, scene_name=sname, page_num=pnum, alert_eval=ev)
+            ev = widgets.evaluate_widget_alert(cur, snap, slot_key=tracker_key)
+            if is_key:
+                fake_item = {"kind": "widget", "widget": dict(cur)}
+                p = core.render_key(slot, fake_item, self.data["settings"], snapshot=snap, scene_name=sname, page_num=pnum, alert_eval=ev)
+            else:
+                p = core.render_side_widget(slot, cur, snapshot=snap, scene_name=sname, page_num=pnum, alert_eval=ev)
             preview_img.set_from_file(str(p))
 
         def update_row_visibility():
@@ -1714,12 +2118,22 @@ class MiraBoxApp:
                 syncing["flag"] = False
 
         def commit(force_weather=False):
-            norm = core.normalize_side_widgets({str(slot): cur})[str(slot)]
-            self.data["settings"]["side_widgets"][str(slot)] = norm
+            norm = core.normalize_widget_cfg(cur, fallback_type=cur.get("type", "clock"))
+            if is_key:
+                item = self.keys[str(slot)]
+                item["kind"] = "widget"
+                item["widget"] = norm
+                if not item.get("label"):
+                    item["label"] = dict(core.SIDE_WIDGET_TYPES).get(norm["type"], "Widget")[:30]
+                self._key_widget_sigs.pop(slot, None)
+            else:
+                self.data["settings"]["side_widgets"][str(slot)] = norm
+                self._side_sigs.pop(slot, None)
             core.save_profile(self.data)
-            self._side_sigs.pop(slot, None)
             self._request_side_poll(force_weather=force_weather)
             self._refresh_side_widgets(force=True, upload=True)
+            if is_key and self.selected_key == slot:
+                self._refresh_properties()
             refresh_preview()
 
         for hex_col in core.SIDE_WIDGET_COLORS:
@@ -1751,7 +2165,7 @@ class MiraBoxApp:
                 if new_t != cur["type"]:
                     cur["type"] = new_t
                     cur["alert_threshold"] = widgets.default_alert_threshold(new_t)
-                    self._alert_tracker.reset(slot)
+                    self._alert_tracker.reset(tracker_key)
                 update_row_visibility()
                 if new_t == "peripheral_battery":
                     def load_periphs():
@@ -1855,7 +2269,7 @@ class MiraBoxApp:
 
         def on_alert_enabled(row, _p):
             cur["alert_enabled"] = row.get_active()
-            self._alert_tracker.reset(slot)
+            self._alert_tracker.reset(tracker_key)
             update_row_visibility()
             commit()
 
@@ -1869,7 +2283,7 @@ class MiraBoxApp:
             if syncing["flag"]:
                 return
             cur["alert_threshold"] = int(round(row.get_value()))
-            self._alert_tracker.reset(slot)
+            self._alert_tracker.reset(tracker_key)
             commit()
 
         def on_alert_notify(row, _p):
@@ -1969,6 +2383,8 @@ class MiraBoxApp:
         if not self._is_key_populated(key_num):
             return None
         self._drag_function = None
+        self._drag_widget_type = None
+        self._drag_source_side = None
         self._drag_source_key = key_num
         val = GObject.Value(str, f"mirabox-key:{key_num}")
         return Gdk.ContentProvider.new_for_value(val)
@@ -1990,6 +2406,85 @@ class MiraBoxApp:
         tile_btn.remove_css_class("dragging")
         self._drag_source_key = None
 
+    def _on_side_drag_prepare(self, _src, slot):
+        wcfg = self._get_side_widgets_cfg()[str(slot)]
+        if wcfg.get("type") == "none":
+            return None
+        self._drag_function = None
+        self._drag_widget_type = None
+        self._drag_source_key = None
+        self._drag_source_side = slot
+        val = GObject.Value(str, f"mirabox-side:{slot}")
+        return Gdk.ContentProvider.new_for_value(val)
+
+    def _on_side_drag_begin(self, src, slot, btn):
+        preview_path = core.CONFIG_DIR / f"side-{slot}.jpg"
+        try:
+            if preview_path.is_file():
+                tex = Gdk.Texture.new_from_filename(str(preview_path))
+                src.set_icon(tex, tex.get_width() // 2, tex.get_height() // 2)
+            else:
+                src.set_icon(Gtk.WidgetPaintable.new(btn), 39, 39)
+        except Exception:
+            pass
+        btn.add_css_class("dragging")
+
+    def _on_side_drag_end(self, btn):
+        btn.remove_css_class("dragging")
+        self._drag_source_side = None
+
+    def _handle_side_drag_enter(self, slot, btn):
+        if self._drag_source_side is not None:
+            if self._drag_source_side == slot:
+                btn.remove_css_class("drop-hover")
+                return Gdk.DragAction(0)
+            btn.add_css_class("drop-hover")
+            return Gdk.DragAction.MOVE
+        if self._drag_source_key is not None:
+            if self.keys[str(self._drag_source_key)].get("kind") == "widget":
+                btn.add_css_class("drop-hover")
+                return Gdk.DragAction.MOVE
+            btn.remove_css_class("drop-hover")
+            return Gdk.DragAction(0)
+        if self._drag_widget_type is not None:
+            btn.add_css_class("drop-hover")
+            return Gdk.DragAction.COPY
+        btn.remove_css_class("drop-hover")
+        return Gdk.DragAction(0)
+
+    def _handle_side_drop(self, slot, btn, value=None):
+        btn.remove_css_class("drop-hover")
+        # 1) Library widget -> side slot
+        wtype = self._drag_widget_type
+        if wtype is None and isinstance(value, str) and value.startswith("mirabox-widget:"):
+            wtype = value.split(":", 1)[1]
+        if wtype:
+            self._drag_widget_type = None
+            return self._assign_widget_to_side(slot, wtype)
+        # 2) Side slot -> side slot
+        src_side = self._drag_source_side
+        if src_side is None and isinstance(value, str) and value.startswith("mirabox-side:"):
+            try:
+                src_side = int(value.split(":", 1)[1])
+            except ValueError:
+                src_side = None
+        if src_side is not None:
+            self._drag_source_side = None
+            return self._move_or_swap_side_to_side(src_side, slot)
+        # 3) Main key (widget) -> side slot
+        src_key = self._drag_source_key
+        if src_key is None and isinstance(value, str) and value.startswith("mirabox-key:"):
+            try:
+                src_key = int(value.split(":", 1)[1])
+            except ValueError:
+                src_key = None
+        if src_key is not None:
+            self._drag_source_key = None
+            return self._move_or_swap_key_side(src_key, slot, direction="key_to_side")
+        if self._drag_function is not None:
+            self._toast(tr("La barra lateral solo acepta widgets"))
+        return False
+
     def _handle_tile_drag_enter(self, key_num, tile_btn):
         if self._drag_source_key is not None:
             if self._drag_source_key == key_num:
@@ -1997,7 +2492,14 @@ class MiraBoxApp:
                 return Gdk.DragAction(0)
             tile_btn.add_css_class("drop-hover")
             return Gdk.DragAction.MOVE
-        if self._drag_function is not None:
+        if self._drag_source_side is not None:
+            target_item = self.keys[str(key_num)]
+            if target_item.get("kind") == "widget" or not self._is_key_populated(key_num):
+                tile_btn.add_css_class("drop-hover")
+                return Gdk.DragAction.MOVE
+            tile_btn.remove_css_class("drop-hover")
+            return Gdk.DragAction(0)
+        if self._drag_widget_type is not None or self._drag_function is not None:
             tile_btn.add_css_class("drop-hover")
             return Gdk.DragAction.COPY
         tile_btn.remove_css_class("drop-hover")
@@ -2005,6 +2507,24 @@ class MiraBoxApp:
 
     def _handle_tile_drop(self, key_num, tile_btn, value=None):
         tile_btn.remove_css_class("drop-hover")
+        # 1) Library widget -> main key
+        wtype = self._drag_widget_type
+        if wtype is None and isinstance(value, str) and value.startswith("mirabox-widget:"):
+            wtype = value.split(":", 1)[1]
+        if wtype:
+            self._drag_widget_type = None
+            return self._assign_widget_to_key(key_num, wtype)
+        # 2) Side widget -> main key
+        src_side = self._drag_source_side
+        if src_side is None and isinstance(value, str) and value.startswith("mirabox-side:"):
+            try:
+                src_side = int(value.split(":", 1)[1])
+            except ValueError:
+                src_side = None
+        if src_side is not None:
+            self._drag_source_side = None
+            return self._move_or_swap_key_side(key_num, src_side, direction="side_to_key")
+        # 3) Main key -> main key
         src_key = self._drag_source_key
         if src_key is None and isinstance(value, str) and value.startswith("mirabox-key:"):
             try:
@@ -2016,6 +2536,128 @@ class MiraBoxApp:
             return self._move_or_swap_key(src_key, key_num)
         return self._drop_on_key(key_num)
 
+    def _assign_widget_to_key(self, key_num, wtype):
+        if not (1 <= key_num <= KEYS):
+            return False
+        wcfg = core.normalize_widget_cfg({"type": wtype}, fallback_type=wtype)
+        label = dict(core.SIDE_WIDGET_TYPES).get(wcfg["type"], wcfg["type"])
+        item = self.keys[str(key_num)]
+        item["kind"] = "widget"
+        item["label"] = label[:30]
+        item["value"] = ""
+        item["widget"] = wcfg
+        self.selected_key = key_num
+        self._key_widget_sigs.pop(key_num, None)
+        self._alert_tracker.reset(f"key:{key_num}")
+        core.save_profile(self.data)
+        self._request_side_poll(force_weather=(wtype == "weather"))
+        self._refresh_keys()
+        self._refresh_side_widgets(force=True, upload=True)
+        self._refresh_properties()
+        self._schedule_upload()
+        self._flash_tile(key_num, "drop-pop", duration_ms=360)
+        msg = tr("Widget «{label}» asignado a tecla {n}", label=tr(label), n=key_num)
+        self._set_status(msg)
+        self._toast(msg)
+        return True
+
+    def _assign_widget_to_side(self, slot, wtype):
+        if not (1 <= slot <= core.SIDE_SLOTS):
+            return False
+        cur_map = self._get_side_widgets_cfg()
+        color = cur_map[str(slot)].get("color", "#54a9e8")
+        wcfg = core.normalize_widget_cfg({"type": wtype, "color": color}, fallback_type=wtype, fallback_color=color)
+        label = dict(core.SIDE_WIDGET_TYPES).get(wcfg["type"], wcfg["type"])
+        self.data["settings"]["side_widgets"][str(slot)] = wcfg
+        self._side_sigs.pop(slot, None)
+        self._alert_tracker.reset(f"side:{slot}")
+        core.save_profile(self.data)
+        self._request_side_poll(force_weather=(wtype == "weather"))
+        self._refresh_side_widgets(force=True, upload=True)
+        if slot in self.side_tiles:
+            self._pulse_widget_class(self.side_tiles[slot], "drop-pop", duration_ms=360)
+        msg = tr("Widget «{label}» asignado al slot lateral {n}", label=tr(label), n=slot)
+        self._set_status(msg)
+        self._toast(msg)
+        return True
+
+    def _move_or_swap_side_to_side(self, src_slot, dst_slot):
+        if src_slot == dst_slot or not (1 <= src_slot <= core.SIDE_SLOTS and 1 <= dst_slot <= core.SIDE_SLOTS):
+            return False
+        cfg_map = self._get_side_widgets_cfg()
+        a = dict(cfg_map[str(src_slot)])
+        b = dict(cfg_map[str(dst_slot)])
+        cfg_map[str(dst_slot)] = a
+        cfg_map[str(src_slot)] = b
+        self._side_sigs.pop(src_slot, None)
+        self._side_sigs.pop(dst_slot, None)
+        self._alert_tracker.reset(f"side:{src_slot}")
+        self._alert_tracker.reset(f"side:{dst_slot}")
+        core.save_profile(self.data)
+        self._refresh_side_widgets(force=True, upload=True)
+        self._pulse_widget_class(self.side_tiles[dst_slot], "drop-pop", duration_ms=360)
+        self._pulse_widget_class(self.side_tiles[src_slot], "drop-pop", duration_ms=360)
+        msg = tr("Widgets intercambiados")
+        self._set_status(msg)
+        self._toast(msg)
+        return True
+
+    def _move_or_swap_key_side(self, key_num, side_slot, direction="key_to_side"):
+        if not (1 <= key_num <= KEYS and 1 <= side_slot <= core.SIDE_SLOTS):
+            return False
+        k_item = self.keys[str(key_num)]
+        side_map = self._get_side_widgets_cfg()
+        s_cfg = dict(side_map[str(side_slot)])
+        key_is_widget = k_item.get("kind") == "widget"
+        key_is_pop = self._is_key_populated(key_num)
+        side_is_empty = s_cfg.get("type") == "none"
+
+        if direction == "key_to_side" and not key_is_widget:
+            self._toast(tr("La barra lateral solo acepta widgets"))
+            return False
+        if direction == "side_to_key" and key_is_pop and not key_is_widget:
+            self._toast(tr("Solo puedes intercambiar widgets entre teclas y barra lateral"))
+            return False
+
+        if key_is_widget:
+            k_wcfg = core.normalize_widget_cfg(k_item.get("widget"), fallback_type="clock")
+            side_map[str(side_slot)] = k_wcfg
+            if side_is_empty:
+                self.keys[str(key_num)] = core.key_default(key_num)
+                msg = tr("Widget movido al slot lateral {n}", n=side_slot)
+            else:
+                k_item["widget"] = s_cfg
+                k_item["label"] = dict(core.SIDE_WIDGET_TYPES).get(s_cfg["type"], "Widget")[:30]
+                msg = tr("Widgets intercambiados")
+        else:
+            # side_to_key into empty key
+            self.keys[str(key_num)] = {
+                "label": dict(core.SIDE_WIDGET_TYPES).get(s_cfg["type"], "Widget")[:30],
+                "kind": "widget",
+                "value": "",
+                "icon": "",
+                "widget": s_cfg,
+            }
+            side_map[str(side_slot)] = core.normalize_widget_cfg({"type": "none"}, fallback_type="none")
+            msg = tr("Widget movido a tecla {n}", n=key_num)
+
+        self.selected_key = key_num
+        self._key_widget_sigs.pop(key_num, None)
+        self._side_sigs.pop(side_slot, None)
+        self._alert_tracker.reset(f"key:{key_num}")
+        self._alert_tracker.reset(f"side:{side_slot}")
+        core.save_profile(self.data)
+        self._request_side_poll()
+        self._refresh_keys()
+        self._refresh_side_widgets(force=True, upload=True)
+        self._refresh_properties()
+        self._schedule_upload()
+        self._flash_tile(key_num, "drop-pop", duration_ms=360)
+        self._pulse_widget_class(self.side_tiles[side_slot], "drop-pop", duration_ms=360)
+        self._set_status(msg)
+        self._toast(msg)
+        return True
+
     def _move_or_swap_key(self, src_key, dst_key):
         if src_key == dst_key or not (1 <= src_key <= KEYS and 1 <= dst_key <= KEYS):
             return False
@@ -2024,6 +2666,10 @@ class MiraBoxApp:
         dst_was_populated = self._is_key_populated(dst_key)
         self.keys[str(dst_key)] = src_item
         self.keys[str(src_key)] = dst_item if dst_was_populated else core.key_default(src_key)
+        self._key_widget_sigs.pop(src_key, None)
+        self._key_widget_sigs.pop(dst_key, None)
+        self._alert_tracker.reset(f"key:{src_key}")
+        self._alert_tracker.reset(f"key:{dst_key}")
         self.selected_key = dst_key
         core.save_profile(self.data)
         self._refresh_keys()
@@ -2116,6 +2762,7 @@ class MiraBoxApp:
 
         self.function_dropdown = Adw.ComboRow(title=tr("Acción"))
         self.function_dropdown.set_model(Gtk.StringList.new(self._kind_labels))
+        _enable_combo_search(self.function_dropdown)
         self.function_dropdown.connect("notify::selected", self._on_kind_changed)
         form_box.append(self.function_dropdown)
 
@@ -2128,6 +2775,21 @@ class MiraBoxApp:
         self.flow_button.connect("clicked", lambda *_a: self._open_flow_dialog())
         self.value_entry.add_suffix(self.flow_button)
         form_box.append(self.value_entry)
+
+        self.widget_row = Adw.ActionRow(title=tr("Widget en vivo"), subtitle="—")
+        self.widget_cfg_btn = Gtk.Button(label=tr("Configurar widget…"))
+        self.widget_cfg_btn.set_valign(Gtk.Align.CENTER)
+        self.widget_cfg_btn.connect("clicked", lambda *_a: self._open_widget_dialog("key", self.selected_key))
+        self.widget_row.add_suffix(self.widget_cfg_btn)
+        self.widget_row.set_visible(False)
+        form_box.append(self.widget_row)
+
+        self._scene_target_values = []
+        self.scene_target_row = Adw.ComboRow(title=tr("Escena destino"))
+        _enable_combo_search(self.scene_target_row)
+        self.scene_target_row.connect("notify::selected", self._on_scene_target_changed)
+        self.scene_target_row.set_visible(False)
+        form_box.append(self.scene_target_row)
 
         body.append(form_box)
         card.append(body)
@@ -2203,9 +2865,15 @@ class MiraBoxApp:
         force_expand = bool(query) or category != "Todas"
 
         # Build unified catalog grouped by category preserving declaration order
-        entries = [
+        widget_entries = [
+            ("Widgets", wlabel, "widget", wtype, None, widgets.WIDGET_ICONS.get(wtype, "preferences-system-time-symbolic"))
+            for wtype, wlabel in core.SIDE_WIDGET_TYPES
+            if wtype != "none"
+        ]
+        entries = widget_entries + [
             (group, label, kind, None, None, FUNCTION_ICONS.get(kind, "application-x-executable-symbolic"))
             for group, label, kind in FUNCTIONS
+            if kind != "widget"
         ] + list(QUICK_ACTIONS)
 
         grouped = {}
@@ -2295,7 +2963,11 @@ class MiraBoxApp:
                 add_btn.set_opacity(0.7)
                 content.append(add_btn)
 
-                tip = f"{tr(label)} — {default_value}" if default_value else tr("{label} — arrastra a una tecla o pulsa +", label=tr(label))
+                tip = (
+                    tr("{label} — arrastra a una tecla o barra lateral, o pulsa +", label=tr(label))
+                    if kind == "widget"
+                    else (f"{tr(label)} — {default_value}" if default_value else tr("{label} — arrastra a una tecla o pulsa +", label=tr(label)))
+                )
                 content.set_tooltip_text(tip)
 
                 drag = Gtk.DragSource(actions=Gdk.DragAction.COPY)
@@ -2314,12 +2986,20 @@ class MiraBoxApp:
 
     def _on_library_drag(self, group, label, kind, default_value=None, icon_stem=None, sym_icon=None):
         self._drag_source_key = None
+        self._drag_source_side = None
+        if kind == "widget" and default_value:
+            self._drag_function = None
+            self._drag_widget_type = str(default_value)
+            val = GObject.Value(str, f"mirabox-widget:{default_value}")
+            return Gdk.ContentProvider.new_for_value(val)
+        self._drag_widget_type = None
         self._drag_function = (group, label, kind, default_value, icon_stem, sym_icon)
         val = GObject.Value(str, kind)
         return Gdk.ContentProvider.new_for_value(val)
 
     def _on_library_drag_end(self):
         self._drag_function = None
+        self._drag_widget_type = None
 
     # ------------------------------------------------------------------
     # property / device getters
@@ -2432,6 +3112,9 @@ class MiraBoxApp:
             self.delete_page_btn.set_sensitive(multi)
 
     def _refresh_keys(self):
+        snap = self._get_side_snapshot()
+        sname = self.data.get("selected_scene", "")
+        pnum = (self.scene.get("page", 0) if self.data.get("scenes") else 0) + 1
         for i, tile in self.tiles.items():
             tile.remove_css_class("selected")
             if i == self.selected_key:
@@ -2445,6 +3128,23 @@ class MiraBoxApp:
                 image.set_pixel_size(84)
                 tile.set_child(image)
                 self.tile_images[i] = image
+            is_widget = item.get("kind") == "widget"
+            if is_widget:
+                wcfg = core.normalize_widget_cfg(item.get("widget"), fallback_type="clock")
+                ae = widgets.evaluate_widget_alert(wcfg, snap, slot_key=f"key:{i}")
+                type_label = dict(core.SIDE_WIDGET_TYPES).get(wcfg["type"], wcfg["type"])
+                tip = f"{tr('Tecla {n}', n=i)} · {tr(type_label)}"
+                if ae.get("is_alert") and ae.get("summary"):
+                    tip = f"{tip} · {ae['summary']}"
+                tile.set_tooltip_text(tip)
+                self._update_alert_dot(self.tile_alert_dots.get(i), wcfg, ae)
+                try:
+                    path = core.render_key(i, item, self.data["settings"], snapshot=snap, scene_name=sname, page_num=pnum, blink_phase=self._blink_phase, alert_eval=ae)
+                    image.set_from_file(str(path))
+                except Exception:
+                    pass
+                continue
+            self._update_alert_dot(self.tile_alert_dots.get(i), {}, {})
             label_tip = (item.get("label") or "").strip()
             tile.set_tooltip_text(f"{tr('Tecla {n}', n=i)} · {label_tip}" if label_tip else tr("Tecla {n} · Vacía", n=i))
             try:
@@ -2469,16 +3169,34 @@ class MiraBoxApp:
             self.function_dropdown.set_selected(idx)
 
             hint = tr(VALUE_HINTS.get(kind, "Valor / Destino"))
-            self.value_entry.set_title(hint if kind not in NO_VALUE_KINDS else tr("Parámetro (no requerido)"))
-            self.value_entry.set_sensitive(kind not in NO_VALUE_KINDS)
+            is_widget = (kind == "widget")
+            is_scene_pick = kind in ("scene", "back_scene", "folder")
+            if is_widget:
+                wcfg = core.normalize_widget_cfg(item.get("widget"), fallback_type="clock")
+                self.value_entry.set_visible(False)
+                self.scene_target_row.set_visible(False)
+                self.widget_row.set_subtitle(self._widget_summary_text(wcfg))
+                self.widget_row.set_visible(True)
+            elif is_scene_pick:
+                self.value_entry.set_visible(False)
+                self.widget_row.set_visible(False)
+                self._populate_scene_target_row(kind, item.get("value", ""))
+                self.scene_target_row.set_visible(True)
+            else:
+                self.widget_row.set_visible(False)
+                self.scene_target_row.set_visible(False)
+                self.value_entry.set_visible(True)
+                self.value_entry.set_editable(True)
+                self.value_entry.set_title(hint if kind not in NO_VALUE_KINDS else tr("Parámetro (no requerido)"))
+                self.value_entry.set_sensitive(kind not in NO_VALUE_KINDS)
             self.flow_button.set_visible(kind == "sequence")
 
             # Icon preview (recolored so dark SVGs/PNGs stay sharp)
             icon_path = item.get("icon", "")
-            preview = core.get_preview_icon_path(icon_path) if icon_path else None
+            preview = core.CONFIG_DIR / f"preview-{self.selected_key}.jpg" if is_widget else (core.get_preview_icon_path(icon_path) if icon_path else None)
             if preview and preview.is_file():
                 self.icon_preview_img.set_from_file(str(preview))
-                self.clear_icon_btn.set_visible(True)
+                self.clear_icon_btn.set_visible(not is_widget and bool(icon_path))
             else:
                 self.icon_preview_img.set_from_icon_name(
                     FUNCTION_ICONS.get(kind, "image-x-generic-symbolic")
@@ -2680,11 +3398,18 @@ class MiraBoxApp:
             return False
         keys_snapshot = {k: dict(v) for k, v in self.page["keys"].items()}
         settings_snapshot = dict(self.data["settings"])
+        snap = self._get_side_snapshot()
+        sname = self.data.get("selected_scene", "")
+        pnum = (self.scene.get("page", 0) if self.data.get("scenes") else 0) + 1
+        blink_now = self._blink_phase
         self._refresh_side_widgets(force=True, upload=False)
 
         def push_all():
             try:
-                errors, uploaded = core.upload_device_keys(device, keys_snapshot, settings_snapshot)
+                errors, uploaded = core.upload_device_keys(
+                    device, keys_snapshot, settings_snapshot,
+                    snapshot=snap, scene_name=sname, page_num=pnum, blink_phase=blink_now,
+                )
                 if errors:
                     self.events.put(("uploaded", f"No se pudieron cargar las teclas: {', '.join(map(str, errors))}"))
                 elif uploaded:
@@ -2997,6 +3722,26 @@ class MiraBoxApp:
                     self._refresh_side_widgets(force=True, upload=True)
                 return
 
+            if kind == "widget":
+                wcfg = core.normalize_widget_cfg(item.get("widget"), fallback_type="clock")
+                wt = wcfg.get("type")
+                if wt == "mic_audio":
+                    target = "@DEFAULT_AUDIO_SINK@" if wcfg.get("mic_mode") == "vol" else "@DEFAULT_AUDIO_SOURCE@"
+                    def toggle_mute():
+                        if shutil.which("wpctl"):
+                            subprocess.run(["wpctl", "set-mute", target, "toggle"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+                        self._request_side_poll()
+                    threading.Thread(target=toggle_mute, daemon=True).start()
+                    self._set_status(f"Tecla {key} · {self._widget_summary_text(wcfg)}")
+                elif wt == "weather":
+                    self._request_side_poll(force_weather=True)
+                    self._toast(tr("Actualizando clima…"), timeout=2)
+                else:
+                    msg = f"Tecla {key} · {self._widget_summary_text(wcfg)}"
+                    self._set_status(msg)
+                    self._toast(msg, timeout=2)
+                return
+
             # External/blocking actions run serialized on the background action worker.
             self._action_queue.put((key, label, kind, value))
             self._set_status(f"Ejecutando tecla {key} · {label}…")
@@ -3180,12 +3925,54 @@ class MiraBoxApp:
             self._pulse_widget_class(self.props_card, "inspector-fade", duration_ms=190)
         self._set_status(f"Tecla {i} seleccionada")
 
+    def _populate_scene_target_row(self, kind, current_value):
+        scenes = list(self.data.get("scenes", {}).keys())
+        cur_val = str(current_value or "").strip()
+        if kind == "back_scene":
+            self.scene_target_row.set_title(tr("Escena padre"))
+            parent = str(self.scene.get("parent") or "").strip()
+            auto_lbl = f"{tr('Automática')} → {parent}" if parent else tr("Automática")
+            values = [""]
+            labels = [auto_lbl]
+        else:
+            self.scene_target_row.set_title(tr("Escena destino"))
+            values = [""]
+            labels = [tr("(Seleccionar escena)")]
+        for name in scenes:
+            values.append(name)
+            labels.append(name)
+        if cur_val and cur_val not in values:
+            values.append(cur_val)
+            labels.append(tr("{name} (no encontrada)", name=cur_val))
+        self._scene_target_values = values
+        self.scene_target_row.set_model(Gtk.StringList.new(labels))
+        idx = values.index(cur_val) if cur_val in values else 0
+        self.scene_target_row.set_selected(idx)
+
+    def _on_scene_target_changed(self, *_args):
+        if self._loading_props:
+            return
+        idx = self.scene_target_row.get_selected()
+        if idx is None or idx < 0 or idx >= len(self._scene_target_values):
+            return
+        item = self.keys[str(self.selected_key)]
+        new_val = self._scene_target_values[idx]
+        if item.get("value", "") == new_val:
+            return
+        item["value"] = new_val
+        core.save_profile(self.data)
+        self._refresh_keys()
+        self._schedule_upload()
+        label_txt = new_val or tr("Automática") if item.get("kind") == "back_scene" else new_val
+        self._set_status(f"Tecla {self.selected_key} · {label_txt}")
+
     def _property_changed(self):
         if self._loading_props:
             return
         item = self.keys[str(self.selected_key)]
         item["label"] = self.title_entry.get_text()[:30]
-        item["value"] = self.value_entry.get_text()
+        if item.get("kind") not in ("widget", "scene", "back_scene", "folder"):
+            item["value"] = self.value_entry.get_text()
         core.save_profile(self.data)
         self._refresh_keys()
         self._schedule_upload()
@@ -3202,20 +3989,34 @@ class MiraBoxApp:
         if item.get("kind") == kind:
             return
         item["kind"] = kind
-        if kind == "none":
+        if kind == "widget":
+            item["widget"] = core.normalize_widget_cfg(item.get("widget"), fallback_type="clock")
+            self._key_widget_sigs.pop(self.selected_key, None)
+            self._request_side_poll()
+        elif kind == "none":
+            item.pop("widget", None)
+            self._key_widget_sigs.pop(self.selected_key, None)
             if core.is_bundled_icon(item.get("icon", "")):
                 item["icon"] = ""
-        elif core.is_bundled_icon(item.get("icon", "")):
-            default_icon = core.get_default_icon_for_kind(kind)
-            if default_icon:
-                item["icon"] = default_icon
+        else:
+            item.pop("widget", None)
+            self._key_widget_sigs.pop(self.selected_key, None)
+            if core.is_bundled_icon(item.get("icon", "")):
+                default_icon = core.get_default_icon_for_kind(kind)
+                if default_icon:
+                    item["icon"] = default_icon
         core.save_profile(self.data)
         self._refresh_properties()
         self._refresh_keys()
+        self._refresh_side_widgets(force=True, upload=False)
         self._schedule_upload()
-        if kind == "sequence":
+        if kind == "widget":
+            self._open_widget_dialog("key", self.selected_key)
+        elif kind == "sequence":
             self._open_flow_dialog()
-        elif kind in ("app", "command", "url", "hotkey", "text", "page_go", "scene"):
+        elif kind in ("scene", "back_scene", "folder"):
+            self.scene_target_row.grab_focus()
+        elif kind in ("app", "command", "url", "hotkey", "text", "page_go"):
             self.value_entry.grab_focus()
 
     def _choose_icon(self):
@@ -3752,6 +4553,15 @@ class MiraBoxApp:
         timer_controls.append(timer_unit)
         timer_row.add_suffix(timer_controls)
         g_dev.add(timer_row)
+        side_row = Adw.ActionRow(
+            title=tr("Widgets laterales"),
+            subtitle=tr("Configura los 3 slots de la pantalla secundaria"),
+        )
+        side_cfg_btn = Gtk.Button(label=tr("Configurar…"))
+        side_cfg_btn.set_valign(Gtk.Align.CENTER)
+        side_cfg_btn.connect("clicked", lambda *_a: (dialog.close(), self._open_widget_dialog("side", 1)))
+        side_row.add_suffix(side_cfg_btn)
+        g_dev.add(side_row)
         page.add(g_dev)
 
         # Group 3: Apariencia de teclas
@@ -4315,6 +5125,9 @@ class MiraBoxApp:
         self._assign_function(*func_tuple)
 
     def _assign_function(self, group, label, kind, default_value=None, icon_stem=None, _sym_icon=None):
+        if kind == "widget" and default_value:
+            self._assign_widget_to_key(self.selected_key, str(default_value))
+            return
         item = self.keys[str(self.selected_key)]
         item["kind"] = kind
         if kind == "folder":
@@ -4357,7 +5170,7 @@ class MiraBoxApp:
             self._open_flow_dialog()
         elif default_value and ("NOMBRE_CONTENEDOR" in default_value or "Escena 1" in default_value):
             self.value_entry.grab_focus()
-        elif default_value is None and kind in ("app", "command", "url", "hotkey", "text", "page_go", "scene"):
+        elif default_value is None and kind in ("app", "command", "url", "hotkey", "text", "page_go"):
             self.value_entry.grab_focus()
 
     def _finalize_folder(self, name, item, label):
