@@ -193,7 +193,7 @@ list.navigation-sidebar > row.section-header-row:hover {
     transform: scale(1.028);
 }
 .tile-btn:active {
-    transform: scale(0.955);
+    border-color: @accent_color;
 }
 .tile-btn.selected {
     border-color: @accent_color;
@@ -725,6 +725,7 @@ class MiraBoxApp:
         self._drag_source_key = None
         self.win = None
         self.tiles = {}
+        self.tile_images = {}
         self._scene_rows = []
         self._scene_row_names = []
         self.visible_functions = []
@@ -1144,8 +1145,10 @@ class MiraBoxApp:
         deck_bezel.append(self.tile_grid)
         self._build_tiles()
 
-        # Fallback drop target on bezel -> assigns to currently selected key
+        # Fallback drop target on bezel -> assigns library action to currently selected key
         bezel_drop = Gtk.DropTarget.new(str, Gdk.DragAction.COPY)
+        bezel_drop.connect("enter", lambda *_a: Gdk.DragAction.COPY if self._drag_function is not None else Gdk.DragAction(0))
+        bezel_drop.connect("motion", lambda *_a: Gdk.DragAction.COPY if self._drag_function is not None else Gdk.DragAction(0))
         bezel_drop.connect("drop", lambda *_a: self._drop_on_key(self.selected_key))
         deck_bezel.add_controller(bezel_drop)
 
@@ -1165,15 +1168,23 @@ class MiraBoxApp:
             tile.set_tooltip_text(f"Tecla {i}")
             tile.connect("clicked", lambda *_a, n=i: self._select_key(n))
 
+            image = Gtk.Image()
+            image.set_pixel_size(84)
+            tile.set_child(image)
+            self.tile_images[i] = image
+
             # Direct drag-and-drop onto any individual physical key (from library OR another key)
             drop = Gtk.DropTarget.new(str, Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
             drop.connect("enter", lambda *_a, n=i, btn=tile: self._handle_tile_drag_enter(n, btn))
+            drop.connect("motion", lambda *_a, n=i, btn=tile: self._handle_tile_drag_enter(n, btn))
             drop.connect("leave", lambda *_a, btn=tile: btn.remove_css_class("drop-hover"))
             drop.connect("drop", lambda _dt, val, _x, _y, n=i, btn=tile: self._handle_tile_drop(n, btn, val))
             tile.add_controller(drop)
 
-            # Drag source to move/swap this key's content onto another key
+            # Drag source in CAPTURE phase so Gtk.Button's internal GestureClick
+            # never swallows drags before GTK4 starts the move sequence.
             drag = Gtk.DragSource(actions=Gdk.DragAction.MOVE)
+            drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
             drag.connect("prepare", lambda src, _x, _y, n=i: self._on_tile_drag_prepare(src, n))
             drag.connect("drag-begin", lambda src, _gdrag, n=i, btn=tile: self._on_tile_drag_begin(src, n, btn))
             drag.connect("drag-end", lambda *_a, btn=tile: self._on_tile_drag_end(btn))
@@ -1237,12 +1248,17 @@ class MiraBoxApp:
         return Gdk.ContentProvider.new_for_value(val)
 
     def _on_tile_drag_begin(self, src, key_num, tile_btn):
-        tile_btn.add_css_class("dragging")
+        # Capture crisp full-opacity preview BEFORE dimming the source tile
+        preview_path = core.CONFIG_DIR / f"preview-{key_num}.jpg"
         try:
-            paintable = Gtk.WidgetPaintable.new(tile_btn)
-            src.set_icon(paintable, 44, 44)
+            if preview_path.is_file():
+                tex = Gdk.Texture.new_from_filename(str(preview_path))
+                src.set_icon(tex, tex.get_width() // 2, tex.get_height() // 2)
+            else:
+                src.set_icon(Gtk.WidgetPaintable.new(tile_btn), 44, 44)
         except Exception:
             pass
+        tile_btn.add_css_class("dragging")
 
     def _on_tile_drag_end(self, tile_btn):
         tile_btn.remove_css_class("dragging")
@@ -1251,13 +1267,15 @@ class MiraBoxApp:
     def _handle_tile_drag_enter(self, key_num, tile_btn):
         if self._drag_source_key is not None:
             if self._drag_source_key == key_num:
-                return 0
+                tile_btn.remove_css_class("drop-hover")
+                return Gdk.DragAction(0)
             tile_btn.add_css_class("drop-hover")
             return Gdk.DragAction.MOVE
         if self._drag_function is not None:
             tile_btn.add_css_class("drop-hover")
             return Gdk.DragAction.COPY
-        return 0
+        tile_btn.remove_css_class("drop-hover")
+        return Gdk.DragAction(0)
 
     def _handle_tile_drop(self, key_num, tile_btn, value=None):
         tile_btn.remove_css_class("drop-hover")
@@ -1555,6 +1573,8 @@ class MiraBoxApp:
 
                 drag = Gtk.DragSource(actions=Gdk.DragAction.COPY)
                 drag.connect("prepare", lambda *_a, ent=entry: self._on_library_drag(*ent))
+                drag.connect("drag-end", lambda *_a: self._on_library_drag_end())
+                drag.connect("drag-cancel", lambda *_a: self._on_library_drag_end() or False)
                 content.add_controller(drag)
 
                 items_box.append(content)
@@ -1570,6 +1590,9 @@ class MiraBoxApp:
         self._drag_function = (group, label, kind, default_value, icon_stem, sym_icon)
         val = GObject.Value(str, kind)
         return Gdk.ContentProvider.new_for_value(val)
+
+    def _on_library_drag_end(self):
+        self._drag_function = None
 
     # ------------------------------------------------------------------
     # property / device getters
@@ -1679,9 +1702,14 @@ class MiraBoxApp:
             if i == self.selected_key:
                 tile.add_css_class("selected")
             item = self.keys[str(i)]
-            image = Gtk.Image()
-            image.set_pixel_size(84)
-            tile.set_child(image)
+            # Reuse the persistent Gtk.Image child so selection updates never
+            # destroy the widget under an active mouse/drag gesture.
+            image = self.tile_images.get(i)
+            if image is None:
+                image = Gtk.Image()
+                image.set_pixel_size(84)
+                tile.set_child(image)
+                self.tile_images[i] = image
             label_tip = (item.get("label") or "").strip()
             tile.set_tooltip_text(f"{tr('Tecla {n}', n=i)} · {label_tip}" if label_tip else tr("Tecla {n} · Vacía", n=i))
             try:
